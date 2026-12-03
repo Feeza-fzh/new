@@ -20,6 +20,7 @@ import { db } from '../db';
 import { getEmailSender } from '../email/index';
 import { logger } from '../logger';
 import {
+  DUMMY_PASSWORD_HASH,
   generateOpaqueToken,
   generateUserCode,
   hashPassword,
@@ -27,6 +28,7 @@ import {
   verifyPassword,
 } from '../auth/crypto';
 import { createSessionRecord } from '../auth/session';
+import { assertWithinRateLimit, recordRateLimitFailure, resetRateLimit } from '../rate-limit';
 
 const DEVICE_CODE_TTL_SECONDS = 600; // N-16: 10 minutes
 const DEVICE_POLL_INTERVAL_SECONDS = 2; // N-16: 2 seconds
@@ -43,16 +45,24 @@ function toUserSummary(user: User): AuthUserSummary {
 
 /**
  * AUTH-1, N-13: Create account with argon2id hash + initial web session.
+ * Revokes any pre-existing session cookie token to prevent session fixation.
  */
 export async function signupUser(options: {
   email: string;
   password: string;
+  previousSessionToken?: string | null;
 }): Promise<{ user: AuthUserSummary; rawToken: string; expiresAt: Date }> {
   const email = options.email.trim().toLowerCase();
   const passwordHash = await hashPassword(options.password);
 
   try {
     return await db.$transaction(async (tx) => {
+      if (options.previousSessionToken) {
+        await tx.session.updateMany({
+          where: { tokenHash: sha256Hex(options.previousSessionToken), revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+      }
       const user = await tx.user.create({
         data: {
           email,
@@ -76,24 +86,44 @@ export async function signupUser(options: {
 }
 
 /**
- * WEB-1, N-13, N-15: Authenticate web user by email & password and issue 30-day WEB session.
+ * WEB-1, N-13, N-15, N-19: Authenticate web user by email & password and issue 30-day WEB session.
+ * - Enforces per-(ip, email) failed-login rate limiting (5 failures / 15 minutes).
+ * - Uses uniform timing and vague "Invalid email or password" errors to avoid account enumeration.
+ * - Revokes any pre-existing session cookie token to prevent session fixation.
  */
 export async function loginUser(options: {
   email: string;
   password: string;
+  clientIp?: string;
+  previousSessionToken?: string | null;
 }): Promise<{ user: AuthUserSummary; rawToken: string; expiresAt: Date }> {
   const email = options.email.trim().toLowerCase();
+  // N-12, N-19: hash (ip, email) pair so RateLimitBucket never stores plaintext email.
+  const ipEmailIdentifier = sha256Hex(`${options.clientIp ?? '127.0.0.1'}:${email}`);
+  await assertWithinRateLimit({ scope: 'login_fail_ip_email', identifier: ipEmailIdentifier });
+
   const user = await db.user.findUnique({ where: { email } });
-  if (!user) {
+  const valid = user
+    ? await verifyPassword(user.passwordHash, options.password)
+    : (await verifyPassword(DUMMY_PASSWORD_HASH, options.password), false);
+
+  if (!user || !valid) {
+    await recordRateLimitFailure({ scope: 'login_fail_ip_email', identifier: ipEmailIdentifier });
     throw new AppError('UNAUTHORIZED', 'Invalid email or password');
   }
 
-  const valid = await verifyPassword(user.passwordHash, options.password);
-  if (!valid) {
-    throw new AppError('UNAUTHORIZED', 'Invalid email or password');
-  }
+  await resetRateLimit({ scope: 'login_fail_ip_email', identifier: ipEmailIdentifier });
 
-  const session = await createSessionRecord(db, { userId: user.id, kind: 'WEB' });
+  const session = await db.$transaction(async (tx) => {
+    if (options.previousSessionToken) {
+      await tx.session.updateMany({
+        where: { tokenHash: sha256Hex(options.previousSessionToken), revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return createSessionRecord(tx, { userId: user.id, kind: 'WEB' });
+  });
+
   logger.info({ userId: user.id, message: 'Web session created' });
   return {
     user: toUserSummary(user),

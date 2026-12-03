@@ -108,7 +108,7 @@ export function ProjectListScreen() {
             >
               Retry
             </button>
-            <button type="button" className="plugin-btn-secondary" onClick={() => signOut()}>
+            <button type="button" className="plugin-btn-secondary" onClick={() => void signOut()}>
               Sign out
             </button>
           </div>
@@ -123,7 +123,7 @@ export function ProjectListScreen() {
         <h1 className="plugin-title">Projects</h1>
         <div className="plugin-header-actions">
           <ViewToggle value={viewMode} onChange={setViewMode} />
-          <button type="button" className="plugin-btn-secondary" onClick={() => signOut()}>
+          <button type="button" className="plugin-btn-secondary" onClick={() => void signOut()}>
             Sign out
           </button>
         </div>

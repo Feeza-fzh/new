@@ -13,7 +13,9 @@
  * - N-22: 500 INTERNAL with requestId, never stack trace
  * - N-39: Single-use 60-minute password reset tokens
  */
+import { NextRequest } from 'next/server';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { middleware } from '../src/middleware.js';
 import { POST as deviceApprovePost } from '../src/app/api/v1/auth/device/approve/route.js';
 import { POST as devicePollPost } from '../src/app/api/v1/auth/device/poll/route.js';
 import {
@@ -49,6 +51,13 @@ function jsonReq(url: string, body: unknown, headers: Record<string, string> = {
     },
     body: JSON.stringify(body),
   });
+}
+
+function preLoginCsrfHeaders(token = 'pre-login-csrf-token-12345'): Record<string, string> {
+  return {
+    cookie: `ddl_csrf=${encodeURIComponent(token)}`,
+    'x-csrf-token': token,
+  };
 }
 
 function extractCookieJar(response: Response): { cookieHeader: string; csrfToken: string } {
@@ -96,10 +105,14 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
   it('AUTH-1, N-13, N-20: signup hashes password with argon2id, sets cookies, rejects duplicate & short password', async () => {
     const badRes = await signupPost(
-      jsonReq('http://localhost/api/v1/auth/signup', {
-        email: 'designer@example.com',
-        password: 'short',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'designer@example.com',
+          password: 'short',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(badRes.status).toBe(400);
     const badBody = (await badRes.json()) as {
@@ -109,10 +122,14 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     expect(badBody.error.fields?.['password']).toBeDefined();
 
     const okRes = await signupPost(
-      jsonReq('http://localhost/api/v1/auth/signup', {
-        email: 'Designer@Example.com',
-        password: 'correct-horse-battery',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'Designer@Example.com',
+          password: 'correct-horse-battery',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(okRes.status).toBe(201);
 
@@ -127,10 +144,14 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     expect(user.passwordHash).not.toContain('correct-horse-battery');
 
     const dupRes = await signupPost(
-      jsonReq('http://localhost/api/v1/auth/signup', {
-        email: 'designer@example.com',
-        password: 'correct-horse-battery',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'designer@example.com',
+          password: 'correct-horse-battery',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(dupRes.status).toBe(409);
   });
@@ -152,10 +173,14 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
     // Sign up web user first.
     const signupRes = await signupPost(
-      jsonReq('http://localhost/api/v1/auth/signup', {
-        email: 'figma@example.com',
-        password: 'strong-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'figma@example.com',
+          password: 'strong-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
 
@@ -273,10 +298,14 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
   it('AUTH-2, N-16, WEB-1: expired or denied device codes fail cleanly', async () => {
     const signupRes = await signupPost(
-      jsonReq('http://localhost/api/v1/auth/signup', {
-        email: 'deny@example.com',
-        password: 'strong-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'deny@example.com',
+          password: 'strong-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
 
@@ -309,10 +338,14 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
   it('AUTH-4, N-15, N-39, L-10: password reset is single-use, valid 60 minutes, and revokes all sessions', async () => {
     const signupRes = await signupPost(
-      jsonReq('http://localhost/api/v1/auth/signup', {
-        email: 'reset@example.com',
-        password: 'old-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'reset@example.com',
+          password: 'old-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
 
@@ -365,53 +398,246 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
     // Login succeeds with new password and fails with old password.
     const badLogin = await loginPost(
-      jsonReq('http://localhost/api/v1/auth/login', {
-        email: 'reset@example.com',
-        password: 'old-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'reset@example.com',
+          password: 'old-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(badLogin.status).toBe(401);
 
     const goodLogin = await loginPost(
-      jsonReq('http://localhost/api/v1/auth/login', {
-        email: 'reset@example.com',
-        password: 'new-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'reset@example.com',
+          password: 'new-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(goodLogin.status).toBe(200);
   });
 
-  it('N-19: enforces 10 requests per minute per IP on auth routes via RateLimitBucket', async () => {
-    for (let i = 0; i < 10; i += 1) {
-      const res = await loginPost(
-        jsonReq(
-          'http://localhost/api/v1/auth/login',
-          { email: 'nobody@example.com', password: 'wrong-password' },
-          { 'x-forwarded-for': '198.51.100.77' },
-        ),
-      );
-      expect(res.status).toBe(401);
-    }
+  it('N-14, N-15, WEB-1: rotates CSRF tokens pre-login and post-login, revokes prior session on login, and enforces server-side web logout', async () => {
+    // Pre-login CSRF rotation on /sign-in and /sign-up.
+    const pre1 = middleware(new NextRequest('http://localhost:3000/sign-in'));
+    const pre2 = middleware(new NextRequest('http://localhost:3000/sign-up'));
+    const preToken1 = pre1.cookies.get('ddl_csrf')?.value ?? '';
+    const preToken2 = pre2.cookies.get('ddl_csrf')?.value ?? '';
+    expect(preToken1.length).toBeGreaterThan(16);
+    expect(preToken2.length).toBeGreaterThan(16);
+    expect(preToken1).not.toBe(preToken2);
 
-    const blocked = await loginPost(
+    // Signup without pre-login CSRF fails 403.
+    const signupNoCsrf = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'csrf@example.com',
+        password: 'strong-password-10',
+      }),
+    );
+    expect(signupNoCsrf.status).toBe(403);
+
+    // Signup with pre-login CSRF rotates to a new post-signup CSRF token.
+    const signupRes = await signupPost(
       jsonReq(
-        'http://localhost/api/v1/auth/login',
-        { email: 'nobody@example.com', password: 'wrong-password' },
-        { 'x-forwarded-for': '198.51.100.77' },
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'csrf@example.com',
+          password: 'strong-password-10',
+        },
+        preLoginCsrfHeaders(preToken1),
       ),
     );
-    expect(blocked.status).toBe(429);
-    expect(blocked.headers.get('Retry-After')).toBeDefined();
-    const body = (await blocked.json()) as { error: { code: string } };
-    expect(body.error.code).toBe('RATE_LIMITED');
+    expect(signupRes.status).toBe(201);
+    const firstJar = extractCookieJar(signupRes);
+    expect(firstJar.csrfToken).not.toBe(preToken1);
+
+    // Login without pre-login CSRF fails 403.
+    const loginNoCsrf = await loginPost(
+      jsonReq('http://localhost/api/v1/auth/login', {
+        email: 'csrf@example.com',
+        password: 'strong-password-10',
+      }),
+    );
+    expect(loginNoCsrf.status).toBe(403);
+
+    // Login sending an older ddl_session + pre-login CSRF rotates CSRF and revokes the older session.
+    const oldSessionPair = firstJar.cookieHeader
+      .split('; ')
+      .find((p) => p.startsWith('ddl_session='));
+    const loginRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'csrf@example.com',
+          password: 'strong-password-10',
+        },
+        {
+          cookie: `${oldSessionPair ?? ''}; ddl_csrf=${encodeURIComponent(preToken2)}`,
+          'x-csrf-token': preToken2,
+        },
+      ),
+    );
+    expect(loginRes.status).toBe(200);
+    const secondJar = extractCookieJar(loginRes);
+    expect(secondJar.csrfToken).not.toBe(preToken2);
+    expect(secondJar.csrfToken).not.toBe(firstJar.csrfToken);
+
+    // Prior session from before login is now revoked on the server (anti-session-fixation).
+    const staleLogout = await logoutPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout',
+        {},
+        { cookie: firstJar.cookieHeader, 'x-csrf-token': firstJar.csrfToken },
+      ),
+    );
+    expect(staleLogout.status).toBe(401);
+
+    // Old pre-login CSRF token cannot authorize post-login logout (403).
+    const badPostCsrf = await logoutPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout',
+        {},
+        { cookie: secondJar.cookieHeader, 'x-csrf-token': preToken2 },
+      ),
+    );
+    expect(badPostCsrf.status).toBe(403);
+
+    // Server-side web logout revokes session in PostgreSQL and clears cookies (N-15).
+    const okLogout = await logoutPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout',
+        {},
+        { cookie: secondJar.cookieHeader, 'x-csrf-token': secondJar.csrfToken },
+      ),
+    );
+    expect(okLogout.status).toBe(200);
+    const clearCookies = okLogout.headers.getSetCookie().join(' | ');
+    expect(clearCookies).toContain('ddl_session=;');
+    expect(clearCookies).toContain('Max-Age=0');
+
+    // Reusing the logged-out cookie is rejected server-side with 401.
+    const replayLogout = await logoutPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout',
+        {},
+        { cookie: secondJar.cookieHeader, 'x-csrf-token': secondJar.csrfToken },
+      ),
+    );
+    expect(replayLogout.status).toBe(401);
   });
+
+  it('N-12, N-19, WEB-1: uses vague login errors and locks out repeated failed logins per (ip, email)', async () => {
+    const signupRes = await signupPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        {
+          email: 'victim@example.com',
+          password: 'strong-password-10',
+        },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.50' },
+      ),
+    );
+    expect(signupRes.status).toBe(201);
+
+    // Vague error message: unknown email and wrong password return the exact same message.
+    const unknownRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'unknown@example.com', password: 'wrong-password' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.51' },
+      ),
+    );
+    expect(unknownRes.status).toBe(401);
+    const unknownBody = (await unknownRes.json()) as { error: { message: string } };
+    expect(unknownBody.error.message).toBe('Invalid email or password');
+
+    // 5 failed attempts for (198.51.100.88, victim@example.com) each return 401 with vague message.
+    for (let i = 0; i < 5; i += 1) {
+      const failRes = await loginPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/login',
+          { email: 'victim@example.com', password: 'wrong-password' },
+          { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.88' },
+        ),
+      );
+      expect(failRes.status).toBe(401);
+      const failBody = (await failRes.json()) as { error: { message: string } };
+      expect(failBody.error.message).toBe('Invalid email or password');
+    }
+
+    // Plaintext email must NEVER appear in RateLimitBucket keys (N-12).
+    const db = await getTestDb();
+    const buckets = await db.rateLimitBucket.findMany();
+    expect(buckets.some((b) => b.key.includes('victim@example.com'))).toBe(false);
+
+    // 6th attempt for that (ip, email) is locked out with 429 even with the correct password.
+    const lockedRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'victim@example.com', password: 'strong-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.88' },
+      ),
+    );
+    expect(lockedRes.status).toBe(429);
+    expect(lockedRes.headers.get('Retry-After')).toBeDefined();
+
+    // Same email from a different IP is NOT locked out (1 email mapped per IP).
+    const otherIpRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'victim@example.com', password: 'strong-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.89' },
+      ),
+    );
+    expect(otherIpRes.status).toBe(200);
+  });
+
+  it('N-19: enforces 10 requests per minute per IP on auth routes via RateLimitBucket', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T12:00:10.000Z'));
+    try {
+      for (let i = 0; i < 10; i += 1) {
+        const res = await loginPost(
+          jsonReq(
+            'http://localhost/api/v1/auth/login',
+            { email: `nobody-${i}@example.com`, password: 'wrong-password' },
+            { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.77' },
+          ),
+        );
+        expect(res.status).toBe(401);
+      }
+
+      const blocked = await loginPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/login',
+          { email: 'nobody-10@example.com', password: 'wrong-password' },
+          { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.77' },
+        ),
+      );
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get('Retry-After')).toBeDefined();
+      const body = (await blocked.json()) as { error: { code: string } };
+      expect(body.error.code).toBe('RATE_LIMITED');
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 15_000);
 
   it('N-20, L-10, N-13: handles malformed inputs, header fallbacks, and ConsoleEmailSender', async () => {
     // Bad JSON body returns 400 VALIDATION.
     const invalidJsonRes = await signupPost(
       new Request('http://localhost/api/v1/auth/signup', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-real-ip': '192.0.2.5' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-real-ip': '192.0.2.5',
+          ...preLoginCsrfHeaders(),
+        },
         body: '{bad json',
       }),
     );

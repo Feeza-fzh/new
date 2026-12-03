@@ -12,6 +12,11 @@ const ARGON2_PASSES = 3;
 const ARGON2_PARALLELISM = 1;
 const ARGON2_TAG_LENGTH = 32;
 
+// Valid PHC argon2id hash with identical parameters used when an email does not exist,
+// keeping unknown-email vs wrong-password login timing uniform.
+export const DUMMY_PASSWORD_HASH =
+  '$argon2id$v=19$m=65536,t=3,p=1$AAAAAAAAAAAAAAAAAAAAAA$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+
 // 8-character device userCode alphabet omitting look-alikes (0/O, 1/I/L) per PRD 7.3.
 const USER_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const USER_CODE_LENGTH = 8;

@@ -126,24 +126,39 @@ export function parseCookieHeader(header: string | null): Map<string, string> {
 }
 
 /**
+ * Extract the raw web session cookie token if present (used to revoke stale sessions on login).
+ */
+export function extractWebSessionToken(request: Request): string | null {
+  const cookies = parseCookieHeader(request.headers.get('cookie'));
+  return cookies.get(SESSION_COOKIE_NAME) ?? null;
+}
+
+/**
+ * Verify the double-submit CSRF cookie matches the x-csrf-token header (N-14).
+ */
+export function assertValidCsrf(request: Request): void {
+  const cookies = parseCookieHeader(request.headers.get('cookie'));
+  const csrfCookie = cookies.get(CSRF_COOKIE_NAME);
+  const csrfHeader = request.headers.get(CSRF_HEADER_NAME);
+  if (!csrfCookie || !csrfHeader || !constantTimeEqual(csrfCookie, csrfHeader)) {
+    throw new AppError('FORBIDDEN', 'Invalid CSRF token');
+  }
+}
+
+/**
  * Web route authentication: HttpOnly SameSite=Lax cookie + optional CSRF verification (N-14).
  */
 export async function authenticateWebSession(
   request: Request,
   options?: { requireCsrf?: boolean },
 ): Promise<AuthenticatedActor> {
-  const cookies = parseCookieHeader(request.headers.get('cookie'));
-  const sessionToken = cookies.get(SESSION_COOKIE_NAME);
+  const sessionToken = extractWebSessionToken(request);
   if (!sessionToken) {
     throw new AppError('UNAUTHORIZED', 'Sign in required');
   }
 
   if (options?.requireCsrf) {
-    const csrfCookie = cookies.get(CSRF_COOKIE_NAME);
-    const csrfHeader = request.headers.get(CSRF_HEADER_NAME);
-    if (!csrfCookie || !csrfHeader || !constantTimeEqual(csrfCookie, csrfHeader)) {
-      throw new AppError('FORBIDDEN', 'Invalid CSRF token');
-    }
+    assertValidCsrf(request);
   }
 
   return resolveSessionByRawToken(sessionToken, 'WEB');

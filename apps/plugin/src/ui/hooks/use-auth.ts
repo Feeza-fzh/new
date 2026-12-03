@@ -12,7 +12,7 @@ type AuthState = {
   ready: boolean;
   isSignedIn: boolean;
   signIn: (token: string, userId: string) => void;
-  signOut: (options?: { revokeOnServer?: boolean }) => void;
+  signOut: (options?: { revokeOnServer?: boolean }) => Promise<void>;
 };
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -72,26 +72,29 @@ export function useAuthState(): AuthState {
   }, []);
 
   const signOut = useCallback(
-    (options?: { revokeOnServer?: boolean }) => {
+    async (options?: { revokeOnServer?: boolean }): Promise<void> => {
       const shouldRevoke = options?.revokeOnServer ?? true;
-      if (shouldRevoke && token !== null) {
-        void apiPost('/api/v1/auth/logout', {}, token);
+      try {
+        if (shouldRevoke && token !== null) {
+          await apiPost('/api/v1/auth/logout', {}, token);
+        }
+      } finally {
+        if (userId !== null) {
+          // N-15, AUTH-3: setting token:{userId} to null clears token and all draft:{userId}:* keys.
+          sendToMain({ type: 'storage:set', key: tokenStorageKey(userId), value: null });
+        }
+        sendToMain({ type: 'storage:set', key: CURRENT_USER_KEY, value: null });
+        setToken(null);
+        setUserId(null);
+        setReady(true);
       }
-      if (userId !== null) {
-        // N-15, AUTH-3: setting token:{userId} to null clears token and all draft:{userId}:* keys.
-        sendToMain({ type: 'storage:set', key: tokenStorageKey(userId), value: null });
-      }
-      sendToMain({ type: 'storage:set', key: CURRENT_USER_KEY, value: null });
-      setToken(null);
-      setUserId(null);
-      setReady(true);
     },
     [token, userId],
   );
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      signOut({ revokeOnServer: false });
+      void signOut({ revokeOnServer: false });
     });
     return () => setUnauthorizedHandler(null);
   }, [signOut]);
