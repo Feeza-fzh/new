@@ -350,7 +350,11 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
 
     const forgotRes = await forgotPost(
-      jsonReq('http://localhost/api/v1/auth/password/forgot', { email: 'reset@example.com' }),
+      jsonReq(
+        'http://localhost/api/v1/auth/password/forgot',
+        { email: 'reset@example.com' },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(forgotRes.status).toBe(200);
     expect(sentEmails).toHaveLength(1);
@@ -370,19 +374,27 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
     // Valid reset updates password & revokes all existing sessions (N-15).
     const resetRes = await resetPost(
-      jsonReq('http://localhost/api/v1/auth/password/reset', {
-        token: rawToken,
-        password: 'new-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/password/reset',
+        {
+          token: rawToken,
+          password: 'new-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(resetRes.status).toBe(200);
 
     // Single-use: second attempt fails (N-39).
     const reuseRes = await resetPost(
-      jsonReq('http://localhost/api/v1/auth/password/reset', {
-        token: rawToken,
-        password: 'another-password-10',
-      }),
+      jsonReq(
+        'http://localhost/api/v1/auth/password/reset',
+        {
+          token: rawToken,
+          password: 'another-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(reuseRes.status).toBe(401);
 
@@ -628,6 +640,149 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     }
   }, 15_000);
 
+  it('N-19, N-12, WEB-1: treats distributed and horizontal credential stuffing as distinct attacks', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-03T13:00:10.000Z'));
+    try {
+      // Distributed stuffing: 15 failed attempts on one email from 15 distinct IPs.
+      for (let i = 0; i < 15; i += 1) {
+        const res = await loginPost(
+          jsonReq(
+            'http://localhost/api/v1/auth/login',
+            { email: 'stuffed@example.com', password: 'wrong-password' },
+            { ...preLoginCsrfHeaders(), 'x-forwarded-for': `198.51.100.${101 + i}` },
+          ),
+        );
+        expect(res.status).toBe(401);
+      }
+      // 16th attempt from a brand-new IP is blocked by per-email stuffing defense.
+      const distBlocked = await loginPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/login',
+          { email: 'stuffed@example.com', password: 'wrong-password' },
+          { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.199' },
+        ),
+      );
+      expect(distBlocked.status).toBe(429);
+      expect(distBlocked.headers.get('Retry-After')).toBeDefined();
+
+      // Horizontal stuffing: 20 failed attempts from one IP across 20 distinct emails over 3 minutes
+      // (never tripping the 10 req/min auth_ip limit or 5/15m per-(ip, email) limit).
+      for (let i = 0; i < 20; i += 1) {
+        const minuteOffset = Math.floor(i / 8);
+        vi.setSystemTime(new Date(`2026-12-03T13:0${minuteOffset}:10.000Z`));
+        const res = await loginPost(
+          jsonReq(
+            'http://localhost/api/v1/auth/login',
+            { email: `target-${i}@example.com`, password: 'wrong-password' },
+            { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.200' },
+          ),
+        );
+        expect(res.status).toBe(401);
+      }
+      // 21st attempt from that IP (new email, new minute) is blocked by horizontal stuffing defense.
+      vi.setSystemTime(new Date('2026-12-03T13:04:10.000Z'));
+      const horizBlocked = await loginPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/login',
+          { email: 'target-20@example.com', password: 'wrong-password' },
+          { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.200' },
+        ),
+      );
+      expect(horizBlocked.status).toBe(429);
+      expect(horizBlocked.headers.get('Retry-After')).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
+  it('AUTH-4, N-14, N-15, N-19, N-39: hardens password reset with CSRF, resend invalidation, per-email throttle, and reset lockout', async () => {
+    const signupRes = await signupPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        { email: 'hardened-reset@example.com', password: 'strong-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.60' },
+      ),
+    );
+    expect(signupRes.status).toBe(201);
+
+    // Missing CSRF on forgot/reset returns 403.
+    const forgotNoCsrf = await forgotPost(
+      jsonReq('http://localhost/api/v1/auth/password/forgot', {
+        email: 'hardened-reset@example.com',
+      }),
+    );
+    expect(forgotNoCsrf.status).toBe(403);
+
+    const resetNoCsrf = await resetPost(
+      jsonReq('http://localhost/api/v1/auth/password/reset', {
+        token: 'bad-token',
+        password: 'new-strong-password-10',
+      }),
+    );
+    expect(resetNoCsrf.status).toBe(403);
+
+    // Resend invalidates earlier unused reset token; 4th send in 15m is silently throttled.
+    for (let i = 0; i < 4; i += 1) {
+      const r = await forgotPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/password/forgot',
+          { email: 'hardened-reset@example.com' },
+          { ...preLoginCsrfHeaders(), 'x-forwarded-for': `198.51.100.${61 + i}` },
+        ),
+      );
+      expect(r.status).toBe(200);
+    }
+    expect(sentEmails).toHaveLength(3);
+
+    const firstToken = new URL(sentEmails[0]?.resetUrl ?? '').searchParams.get('resetToken') ?? '';
+    const latestToken = new URL(sentEmails[2]?.resetUrl ?? '').searchParams.get('resetToken') ?? '';
+
+    // First token was invalidated by resend.
+    const staleAttempt = await resetPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/password/reset',
+        { token: firstToken, password: 'new-strong-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.70' },
+      ),
+    );
+    expect(staleAttempt.status).toBe(401);
+
+    // 5 failed reset-token attempts lock out that IP with 429.
+    for (let i = 0; i < 4; i += 1) {
+      const bad = await resetPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/password/reset',
+          { token: `invalid-token-${i}`, password: 'new-strong-password-10' },
+          { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.70' },
+        ),
+      );
+      expect(bad.status).toBe(401);
+    }
+    const resetLocked = await resetPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/password/reset',
+        { token: latestToken, password: 'new-strong-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '198.51.100.70' },
+      ),
+    );
+    expect(resetLocked.status).toBe(429);
+
+    // Valid latest token from a clean IP succeeds and rotates ddl_csrf cookie.
+    const preResetCsrf = 'pre-reset-csrf-token-999';
+    const okReset = await resetPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/password/reset',
+        { token: latestToken, password: 'new-strong-password-10' },
+        { ...preLoginCsrfHeaders(preResetCsrf), 'x-forwarded-for': '198.51.100.71' },
+      ),
+    );
+    expect(okReset.status).toBe(200);
+    const resetJar = extractCookieJar(okReset);
+    expect(resetJar.csrfToken.length).toBeGreaterThan(16);
+    expect(resetJar.csrfToken).not.toBe(preResetCsrf);
+  });
+
   it('N-20, L-10, N-13: handles malformed inputs, header fallbacks, and ConsoleEmailSender', async () => {
     // Bad JSON body returns 400 VALIDATION.
     const invalidJsonRes = await signupPost(
@@ -676,7 +831,11 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
 
     // Unknown email on forgot password still returns 200 without sending email.
     const unknownForgot = await forgotPost(
-      jsonReq('http://localhost/api/v1/auth/password/forgot', { email: 'missing@example.com' }),
+      jsonReq(
+        'http://localhost/api/v1/auth/password/forgot',
+        { email: 'missing@example.com' },
+        preLoginCsrfHeaders(),
+      ),
     );
     expect(unknownForgot.status).toBe(200);
     expect(sentEmails).toHaveLength(0);

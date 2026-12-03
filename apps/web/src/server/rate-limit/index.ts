@@ -8,6 +8,10 @@ import { db } from '../db';
 export const RATE_LIMIT_SCOPES = {
   auth_ip: { limit: 10, windowSeconds: 60 },
   login_fail_ip_email: { limit: 5, windowSeconds: 900 },
+  login_stuffing_email: { limit: 15, windowSeconds: 900 },
+  login_stuffing_ip: { limit: 20, windowSeconds: 900 },
+  password_reset_email: { limit: 3, windowSeconds: 900 },
+  reset_fail_ip: { limit: 5, windowSeconds: 900 },
   api_user: { limit: 120, windowSeconds: 60 },
   export_user: { limit: 5, windowSeconds: 60 },
   device_poll: { limit: 1, windowSeconds: 2 },

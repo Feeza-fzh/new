@@ -185,6 +185,13 @@ export function buildWebAuthSetCookies(rawToken: string): string[] {
   ];
 }
 
+export function buildRotatedCsrfSetCookie(): string {
+  const isProd = config().NODE_ENV === 'production';
+  const secureFlag = isProd ? '; Secure' : '';
+  const csrfToken = generateOpaqueToken(24);
+  return `${CSRF_COOKIE_NAME}=${encodeURIComponent(csrfToken)}; Path=/; SameSite=Lax; Max-Age=3600${secureFlag}`;
+}
+
 export function buildClearAuthSetCookies(): string[] {
   const isProd = config().NODE_ENV === 'production';
   const secureFlag = isProd ? '; Secure' : '';

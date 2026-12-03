@@ -87,7 +87,10 @@ export async function signupUser(options: {
 
 /**
  * WEB-1, N-13, N-15, N-19: Authenticate web user by email & password and issue 30-day WEB session.
- * - Enforces per-(ip, email) failed-login rate limiting (5 failures / 15 minutes).
+ * - Enforces per-(ip, email) brute-force lockout (5 failures / 15m).
+ * - Treats credential stuffing as a distinct attack:
+ *   - Distributed stuffing: max 15 failures / 15m per email across all IPs.
+ *   - Horizontal stuffing: max 20 failures / 15m per IP across all emails.
  * - Uses uniform timing and vague "Invalid email or password" errors to avoid account enumeration.
  * - Revokes any pre-existing session cookie token to prevent session fixation.
  */
@@ -98,9 +101,15 @@ export async function loginUser(options: {
   previousSessionToken?: string | null;
 }): Promise<{ user: AuthUserSummary; rawToken: string; expiresAt: Date }> {
   const email = options.email.trim().toLowerCase();
-  // N-12, N-19: hash (ip, email) pair so RateLimitBucket never stores plaintext email.
-  const ipEmailIdentifier = sha256Hex(`${options.clientIp ?? '127.0.0.1'}:${email}`);
-  await assertWithinRateLimit({ scope: 'login_fail_ip_email', identifier: ipEmailIdentifier });
+  const clientIp = options.clientIp ?? '127.0.0.1';
+  // N-12, N-19: hash identifiers so RateLimitBucket never stores plaintext emails or raw IPs.
+  const ipEmailId = sha256Hex(`${clientIp}:${email}`);
+  const emailId = sha256Hex(email);
+  const ipId = sha256Hex(clientIp);
+
+  await assertWithinRateLimit({ scope: 'login_fail_ip_email', identifier: ipEmailId });
+  await assertWithinRateLimit({ scope: 'login_stuffing_email', identifier: emailId });
+  await assertWithinRateLimit({ scope: 'login_stuffing_ip', identifier: ipId });
 
   const user = await db.user.findUnique({ where: { email } });
   const valid = user
@@ -108,11 +117,13 @@ export async function loginUser(options: {
     : (await verifyPassword(DUMMY_PASSWORD_HASH, options.password), false);
 
   if (!user || !valid) {
-    await recordRateLimitFailure({ scope: 'login_fail_ip_email', identifier: ipEmailIdentifier });
+    await recordRateLimitFailure({ scope: 'login_fail_ip_email', identifier: ipEmailId });
+    await recordRateLimitFailure({ scope: 'login_stuffing_email', identifier: emailId });
+    await recordRateLimitFailure({ scope: 'login_stuffing_ip', identifier: ipId });
     throw new AppError('UNAUTHORIZED', 'Invalid email or password');
   }
 
-  await resetRateLimit({ scope: 'login_fail_ip_email', identifier: ipEmailIdentifier });
+  await resetRateLimit({ scope: 'login_fail_ip_email', identifier: ipEmailId });
 
   const session = await db.$transaction(async (tx) => {
     if (options.previousSessionToken) {
@@ -301,7 +312,9 @@ export async function approveOrDenyDeviceCode(options: {
 }
 
 /**
- * AUTH-4, N-13, N-39, L-10: Issue a 60-minute single-use password reset token via EmailSender.
+ * AUTH-4, N-12, N-13, N-19, N-39, L-10: Issue a 60-minute single-use password reset link via EmailSender.
+ * - Silently throttles per-email reset requests (max 3 / 15m) without revealing account existence.
+ * - Invalidates prior unused reset tokens for the account so only the latest link works.
  */
 export async function requestPasswordReset(options: {
   email: string;
@@ -309,21 +322,36 @@ export async function requestPasswordReset(options: {
 }): Promise<{ ok: true }> {
   const now = options.now ?? new Date();
   const email = options.email.trim().toLowerCase();
+  const emailId = sha256Hex(email);
   const user = await db.user.findUnique({ where: { email } });
   if (!user) {
     return { ok: true };
   }
 
+  try {
+    await assertWithinRateLimit({ scope: 'password_reset_email', identifier: emailId, now });
+  } catch {
+    // Return the same vague 200 response so per-email throttling never leaks account existence.
+    return { ok: true };
+  }
+  await recordRateLimitFailure({ scope: 'password_reset_email', identifier: emailId, now });
+
   const rawToken = generateOpaqueToken(32);
   const tokenHash = sha256Hex(rawToken);
   const expiresAt = new Date(now.getTime() + PASSWORD_RESET_TTL_MINUTES * 60 * 1000);
 
-  await db.passwordReset.create({
-    data: {
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    },
+  await db.$transaction(async (tx) => {
+    await tx.passwordReset.updateMany({
+      where: { userId: user.id, usedAt: null },
+      data: { usedAt: now },
+    });
+    await tx.passwordReset.create({
+      data: {
+        userId: user.id,
+        tokenHash,
+        expiresAt,
+      },
+    });
   });
 
   const resetUrl = `${config().NEXT_PUBLIC_APP_URL.replace(/\/$/, '')}/sign-in?resetToken=${encodeURIComponent(rawToken)}`;
@@ -338,23 +366,29 @@ export async function requestPasswordReset(options: {
 }
 
 /**
- * AUTH-4, N-13, N-15, N-39: Consume single-use reset token (< 60m), set argon2id password, revoke all sessions.
+ * AUTH-4, N-13, N-15, N-19, N-39: Consume single-use reset token (< 60m), set argon2id password,
+ * invalidate all remaining reset tokens, revoke all active sessions, and reset email stuffing lockouts.
  */
 export async function resetPassword(options: {
   token: string;
   password: string;
+  clientIp?: string;
   now?: Date;
 }): Promise<{ ok: true }> {
   const now = options.now ?? new Date();
+  const ipId = sha256Hex(options.clientIp ?? '127.0.0.1');
+  await assertWithinRateLimit({ scope: 'reset_fail_ip', identifier: ipId, now });
+
   const tokenHash = sha256Hex(options.token);
   const resetRow = await db.passwordReset.findUnique({ where: { tokenHash } });
   if (!resetRow || resetRow.usedAt !== null || resetRow.expiresAt <= now) {
+    await recordRateLimitFailure({ scope: 'reset_fail_ip', identifier: ipId, now });
     throw new AppError('UNAUTHORIZED', 'Password reset token is invalid or expired');
   }
 
   const newPasswordHash = await hashPassword(options.password);
 
-  await db.$transaction(async (tx) => {
+  const user = await db.$transaction(async (tx) => {
     const claimed = await tx.passwordReset.updateMany({
       where: {
         id: resetRow.id,
@@ -368,7 +402,13 @@ export async function resetPassword(options: {
       throw new AppError('UNAUTHORIZED', 'Password reset token is invalid or expired');
     }
 
-    await tx.user.update({
+    // Invalidate any other outstanding reset tokens for this account.
+    await tx.passwordReset.updateMany({
+      where: { userId: resetRow.userId, usedAt: null },
+      data: { usedAt: now },
+    });
+
+    const updatedUser = await tx.user.update({
       where: { id: resetRow.userId },
       data: { passwordHash: newPasswordHash },
     });
@@ -378,7 +418,12 @@ export async function resetPassword(options: {
       where: { userId: resetRow.userId, revokedAt: null },
       data: { revokedAt: now },
     });
+
+    return updatedUser;
   });
+
+  await resetRateLimit({ scope: 'reset_fail_ip', identifier: ipId });
+  await resetRateLimit({ scope: 'login_stuffing_email', identifier: sha256Hex(user.email) });
 
   logger.info({ userId: resetRow.userId, message: 'Password reset completed' });
   return { ok: true };

@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { postAuthJson } from './auth-api';
+import { useAuthFlow } from './auth-flow-context';
 import { resolveSafeNextPath } from './next-path';
 import { PasswordInput } from './password-input';
 import { AuthIllustration } from './auth-illustration';
 
 export function SignUpForm({ nextPath }: { readonly nextPath?: string }) {
-  const [email, setEmail] = useState('');
+  const { email, setEmail, clearFlow } = useAuthFlow();
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -34,9 +35,11 @@ export function SignUpForm({ nextPath }: { readonly nextPath?: string }) {
     }
 
     if (nextPath) {
+      clearFlow();
       window.location.assign(resolveSafeNextPath(nextPath, '/device'));
       return;
     }
+    clearFlow();
     setCreatedEmail(result.data.user.email);
   }
 
