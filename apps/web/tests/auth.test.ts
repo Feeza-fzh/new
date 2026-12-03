@@ -1,0 +1,501 @@
+/**
+ * Checkpoint 3 real-PostgreSQL integration tests for authentication & rate limiting.
+ *
+ * Rules & requirements covered:
+ * - AUTH-1..AUTH-4, WEB-1
+ * - L-10: EmailSender interface + console sender
+ * - N-13: argon2id password hashing (10+ chars); SHA-256 stored hashes only
+ * - N-14: Bearer-only plugin routes + null-origin CORS (never credentials); SameSite=Lax + CSRF web sessions
+ * - N-15: 30-day sessions; logout / logout-all / password reset session revocation
+ * - N-16: 10-minute single-use device codes; 1/2s poll rate limit
+ * - N-19: PostgreSQL fixed-window rate limits (10/min IP auth, 1/2s device poll)
+ * - N-20: Shared Zod validation (400 VALIDATION)
+ * - N-22: 500 INTERNAL with requestId, never stack trace
+ * - N-39: Single-use 60-minute password reset tokens
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { POST as deviceApprovePost } from '../src/app/api/v1/auth/device/approve/route.js';
+import { POST as devicePollPost } from '../src/app/api/v1/auth/device/poll/route.js';
+import {
+  OPTIONS as deviceOptions,
+  POST as devicePost,
+} from '../src/app/api/v1/auth/device/route.js';
+import { POST as loginPost } from '../src/app/api/v1/auth/login/route.js';
+import { POST as logoutAllPost } from '../src/app/api/v1/auth/logout-all/route.js';
+import { POST as logoutPost } from '../src/app/api/v1/auth/logout/route.js';
+import { POST as forgotPost } from '../src/app/api/v1/auth/password/forgot/route.js';
+import { POST as resetPost } from '../src/app/api/v1/auth/password/reset/route.js';
+import { POST as signupPost } from '../src/app/api/v1/auth/signup/route.js';
+import { sha256Hex, verifyPassword } from '../src/server/auth/crypto.js';
+import { assertPluginVersion, errorResponse } from '../src/server/auth/http.js';
+import { authenticateBearer, parseCookieHeader } from '../src/server/auth/session.js';
+import {
+  _setEmailSender,
+  ConsoleEmailSender,
+  type EmailSender,
+} from '../src/server/email/index.js';
+import { _resetConfig } from '../src/server/config.js';
+import { getClientIp } from '../src/server/rate-limit/index.js';
+import { pollDeviceAuth, resetPassword } from '../src/server/services/auth-service.js';
+import { getTestDb, resetTestDb } from './setup/reset-db.js';
+
+function jsonReq(url: string, body: unknown, headers: Record<string, string> = {}): Request {
+  return new Request(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-forwarded-for': '203.0.113.10',
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+function extractCookieJar(response: Response): { cookieHeader: string; csrfToken: string } {
+  const setCookies = response.headers.getSetCookie();
+  const pairs: string[] = [];
+  let csrfToken = '';
+  for (const line of setCookies) {
+    const firstSegment = line.split(';')[0] ?? '';
+    const eqIndex = firstSegment.indexOf('=');
+    if (eqIndex <= 0) {
+      continue;
+    }
+    const name = firstSegment.slice(0, eqIndex).trim();
+    const val = decodeURIComponent(firstSegment.slice(eqIndex + 1).trim());
+    pairs.push(`${name}=${encodeURIComponent(val)}`);
+    if (name === 'ddl_csrf') {
+      csrfToken = val;
+    }
+  }
+  return { cookieHeader: pairs.join('; '), csrfToken };
+}
+
+describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
+  const sentEmails: Array<{ to: string; resetUrl: string; expiresInMinutes: number }> = [];
+
+  beforeEach(async () => {
+    await resetTestDb();
+    sentEmails.length = 0;
+    const captureSender: EmailSender = {
+      async sendPasswordResetEmail(payload) {
+        sentEmails.push(payload);
+      },
+    };
+    _setEmailSender(captureSender);
+  });
+
+  afterEach(() => {
+    _setEmailSender(new ConsoleEmailSender());
+  });
+
+  afterAll(async () => {
+    const db = await getTestDb();
+    await db.$disconnect();
+  });
+
+  it('AUTH-1, N-13, N-20: signup hashes password with argon2id, sets cookies, rejects duplicate & short password', async () => {
+    const badRes = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'designer@example.com',
+        password: 'short',
+      }),
+    );
+    expect(badRes.status).toBe(400);
+    const badBody = (await badRes.json()) as {
+      error: { code: string; fields?: Record<string, string> };
+    };
+    expect(badBody.error.code).toBe('VALIDATION');
+    expect(badBody.error.fields?.['password']).toBeDefined();
+
+    const okRes = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'Designer@Example.com',
+        password: 'correct-horse-battery',
+      }),
+    );
+    expect(okRes.status).toBe(201);
+
+    const setCookies = okRes.headers.getSetCookie().join(' | ');
+    expect(setCookies).toContain('ddl_session=');
+    expect(setCookies).toContain('SameSite=Lax');
+    expect(setCookies).toContain('HttpOnly');
+
+    const db = await getTestDb();
+    const user = await db.user.findUniqueOrThrow({ where: { email: 'designer@example.com' } });
+    expect(user.passwordHash).toMatch(/^\$argon2id\$v=19\$/);
+    expect(user.passwordHash).not.toContain('correct-horse-battery');
+
+    const dupRes = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'designer@example.com',
+        password: 'correct-horse-battery',
+      }),
+    );
+    expect(dupRes.status).toBe(409);
+  });
+
+  it('AUTH-2, N-13, N-14, N-16, WEB-1: device code flow, null-origin CORS, 426 version check, and single-use exchange', async () => {
+    // 426 UPGRADE_REQUIRED for outdated plugin version.
+    const oldRes = await devicePost(
+      jsonReq('http://localhost/api/v1/auth/device', {}, { 'x-plugin-version': '0.1.0' }),
+    );
+    expect(oldRes.status).toBe(426);
+    expect(oldRes.headers.get('Access-Control-Allow-Origin')).toBe('null');
+    expect(oldRes.headers.get('Access-Control-Allow-Credentials')).toBeNull();
+
+    // OPTIONS preflight obeys N-14 CORS rules.
+    const optRes = deviceOptions();
+    expect(optRes.status).toBe(204);
+    expect(optRes.headers.get('Access-Control-Allow-Origin')).toBe('null');
+    expect(optRes.headers.get('Access-Control-Allow-Credentials')).toBeNull();
+
+    // Sign up web user first.
+    const signupRes = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'figma@example.com',
+        password: 'strong-password-10',
+      }),
+    );
+    const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
+
+    // Plugin starts device auth.
+    const startRes = await devicePost(
+      jsonReq('http://localhost/api/v1/auth/device', {}, { 'x-plugin-version': '1.0.0' }),
+    );
+    expect(startRes.status).toBe(201);
+    const startData = (await startRes.json()) as {
+      deviceCode: string;
+      userCode: string;
+      verifyUrl: string;
+      expiresIn: number;
+      interval: number;
+    };
+    expect(startData.expiresIn).toBe(600);
+    expect(startData.interval).toBe(2);
+    expect(startData.userCode).toMatch(/^[ABCDEFGHJKMNPQRSTUVWXYZ23456789]{8}$/);
+
+    // Verify raw deviceCode is NOT stored in DB — only SHA-256 hash.
+    const db = await getTestDb();
+    const deviceRow = await db.deviceCode.findUniqueOrThrow({
+      where: { userCode: startData.userCode },
+    });
+    expect(deviceRow.deviceCodeHash).toBe(sha256Hex(startData.deviceCode));
+
+    // Poll while pending.
+    const poll1 = await devicePollPost(
+      jsonReq('http://localhost/api/v1/auth/device/poll', { deviceCode: startData.deviceCode }),
+    );
+    expect(poll1.status).toBe(200);
+    expect(await poll1.json()).toStrictEqual({ status: 'PENDING' });
+
+    // Polling faster than once per 2s hits 429 RATE_LIMITED (N-16, N-19).
+    const pollTooFast = await devicePollPost(
+      jsonReq('http://localhost/api/v1/auth/device/poll', { deviceCode: startData.deviceCode }),
+    );
+    expect(pollTooFast.status).toBe(429);
+    expect(pollTooFast.headers.get('Retry-After')).toBeDefined();
+
+    // Approve without CSRF fails 403 (N-14).
+    const noCsrf = await deviceApprovePost(
+      jsonReq(
+        'http://localhost/api/v1/auth/device/approve',
+        { userCode: startData.userCode, action: 'approve' },
+        { cookie: cookieHeader },
+      ),
+    );
+    expect(noCsrf.status).toBe(403);
+
+    // Approve with valid web cookie + CSRF succeeds.
+    const approveRes = await deviceApprovePost(
+      jsonReq(
+        'http://localhost/api/v1/auth/device/approve',
+        { userCode: startData.userCode, action: 'approve' },
+        { cookie: cookieHeader, 'x-csrf-token': csrfToken },
+      ),
+    );
+    expect(approveRes.status).toBe(200);
+
+    // Service poll 2 seconds later exchanges code ONCE for Bearer token.
+    const futureNow = new Date(Date.now() + 3000);
+    const exchanged = await pollDeviceAuth({ deviceCode: startData.deviceCode, now: futureNow });
+    expect(exchanged.status).toBe('APPROVED');
+    if (exchanged.status !== 'APPROVED') {
+      throw new Error('Expected APPROVED');
+    }
+
+    // Raw token hashes to Session.tokenHash in DB; expiry is ~30 days (N-13, N-15).
+    const pluginSession = await db.session.findUniqueOrThrow({
+      where: { tokenHash: sha256Hex(exchanged.token) },
+    });
+    expect(pluginSession.kind).toBe('PLUGIN');
+    const diffDays =
+      (pluginSession.expiresAt.getTime() - futureNow.getTime()) / (1000 * 60 * 60 * 24);
+    expect(diffDays).toBeCloseTo(30, 1);
+
+    // Bearer auth succeeds with Bearer header and rejects cookie-only request (N-14).
+    const actor = await authenticateBearer(
+      new Request('http://localhost/api/v1/projects', {
+        headers: { authorization: `Bearer ${exchanged.token}` },
+      }),
+    );
+    expect(actor.email).toBe('figma@example.com');
+    await expect(
+      authenticateBearer(
+        new Request('http://localhost/api/v1/projects', {
+          headers: { cookie: cookieHeader },
+        }),
+      ),
+    ).rejects.toThrow();
+
+    // Second poll fails because deviceCode is single-use (N-16).
+    await expect(
+      pollDeviceAuth({ deviceCode: startData.deviceCode, now: new Date(Date.now() + 6000) }),
+    ).rejects.toThrow();
+
+    // Logout revokes the plugin token (AUTH-3, N-15).
+    const logoutRes = await logoutPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout',
+        {},
+        { authorization: `Bearer ${exchanged.token}` },
+      ),
+    );
+    expect(logoutRes.status).toBe(200);
+    await expect(
+      authenticateBearer(
+        new Request('http://localhost/api/v1/projects', {
+          headers: { authorization: `Bearer ${exchanged.token}` },
+        }),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('AUTH-2, N-16, WEB-1: expired or denied device codes fail cleanly', async () => {
+    const signupRes = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'deny@example.com',
+        password: 'strong-password-10',
+      }),
+    );
+    const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
+
+    // Deny flow ends the code.
+    const start1 = (await (
+      await devicePost(jsonReq('http://localhost/api/v1/auth/device', {}))
+    ).json()) as { deviceCode: string; userCode: string };
+
+    const denyRes = await deviceApprovePost(
+      jsonReq(
+        'http://localhost/api/v1/auth/device/approve',
+        { userCode: start1.userCode, action: 'deny' },
+        { cookie: cookieHeader, 'x-csrf-token': csrfToken },
+      ),
+    );
+    expect(denyRes.status).toBe(200);
+    await expect(pollDeviceAuth({ deviceCode: start1.deviceCode })).rejects.toThrow();
+
+    // Expired (> 10 min) code fails (N-16).
+    const start2 = (await (
+      await devicePost(jsonReq('http://localhost/api/v1/auth/device', {}))
+    ).json()) as { deviceCode: string };
+    await expect(
+      pollDeviceAuth({
+        deviceCode: start2.deviceCode,
+        now: new Date(Date.now() + 11 * 60 * 1000),
+      }),
+    ).rejects.toThrow();
+  });
+
+  it('AUTH-4, N-15, N-39, L-10: password reset is single-use, valid 60 minutes, and revokes all sessions', async () => {
+    const signupRes = await signupPost(
+      jsonReq('http://localhost/api/v1/auth/signup', {
+        email: 'reset@example.com',
+        password: 'old-password-10',
+      }),
+    );
+    const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
+
+    const forgotRes = await forgotPost(
+      jsonReq('http://localhost/api/v1/auth/password/forgot', { email: 'reset@example.com' }),
+    );
+    expect(forgotRes.status).toBe(200);
+    expect(sentEmails).toHaveLength(1);
+
+    const url = new URL(sentEmails[0]?.resetUrl ?? '');
+    const rawToken = url.searchParams.get('resetToken') ?? '';
+    expect(rawToken.length).toBeGreaterThan(10);
+
+    // Expired reset token (> 60 minutes) is rejected (N-39).
+    await expect(
+      resetPassword({
+        token: rawToken,
+        password: 'new-password-10',
+        now: new Date(Date.now() + 61 * 60 * 1000),
+      }),
+    ).rejects.toThrow();
+
+    // Valid reset updates password & revokes all existing sessions (N-15).
+    const resetRes = await resetPost(
+      jsonReq('http://localhost/api/v1/auth/password/reset', {
+        token: rawToken,
+        password: 'new-password-10',
+      }),
+    );
+    expect(resetRes.status).toBe(200);
+
+    // Single-use: second attempt fails (N-39).
+    const reuseRes = await resetPost(
+      jsonReq('http://localhost/api/v1/auth/password/reset', {
+        token: rawToken,
+        password: 'another-password-10',
+      }),
+    );
+    expect(reuseRes.status).toBe(401);
+
+    // Prior web session was revoked on reset (N-15).
+    const afterResetAll = await logoutAllPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout-all',
+        {},
+        { cookie: cookieHeader, 'x-csrf-token': csrfToken },
+      ),
+    );
+    expect(afterResetAll.status).toBe(401);
+
+    // Login succeeds with new password and fails with old password.
+    const badLogin = await loginPost(
+      jsonReq('http://localhost/api/v1/auth/login', {
+        email: 'reset@example.com',
+        password: 'old-password-10',
+      }),
+    );
+    expect(badLogin.status).toBe(401);
+
+    const goodLogin = await loginPost(
+      jsonReq('http://localhost/api/v1/auth/login', {
+        email: 'reset@example.com',
+        password: 'new-password-10',
+      }),
+    );
+    expect(goodLogin.status).toBe(200);
+  });
+
+  it('N-19: enforces 10 requests per minute per IP on auth routes via RateLimitBucket', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const res = await loginPost(
+        jsonReq(
+          'http://localhost/api/v1/auth/login',
+          { email: 'nobody@example.com', password: 'wrong-password' },
+          { 'x-forwarded-for': '198.51.100.77' },
+        ),
+      );
+      expect(res.status).toBe(401);
+    }
+
+    const blocked = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'nobody@example.com', password: 'wrong-password' },
+        { 'x-forwarded-for': '198.51.100.77' },
+      ),
+    );
+    expect(blocked.status).toBe(429);
+    expect(blocked.headers.get('Retry-After')).toBeDefined();
+    const body = (await blocked.json()) as { error: { code: string } };
+    expect(body.error.code).toBe('RATE_LIMITED');
+  });
+
+  it('N-20, L-10, N-13: handles malformed inputs, header fallbacks, and ConsoleEmailSender', async () => {
+    // Bad JSON body returns 400 VALIDATION.
+    const invalidJsonRes = await signupPost(
+      new Request('http://localhost/api/v1/auth/signup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-real-ip': '192.0.2.5' },
+        body: '{bad json',
+      }),
+    );
+    expect(invalidJsonRes.status).toBe(400);
+
+    // getClientIp falls back cleanly across headers.
+    expect(
+      getClientIp(new Request('http://localhost', { headers: { 'x-real-ip': '192.0.2.5' } })),
+    ).toBe('192.0.2.5');
+    expect(getClientIp(new Request('http://localhost'))).toBe('127.0.0.1');
+
+    // assertPluginVersion throws on missing (when required) or malformed header.
+    expect(() =>
+      assertPluginVersion(new Request('http://localhost'), { required: true }),
+    ).toThrow();
+    expect(() =>
+      assertPluginVersion(
+        new Request('http://localhost', { headers: { 'x-plugin-version': 'bad' } }),
+      ),
+    ).toThrow();
+    expect(() =>
+      assertPluginVersion(
+        new Request('http://localhost', { headers: { 'x-plugin-version': '1.2.0' } }),
+      ),
+    ).not.toThrow();
+
+    // verifyPassword safely rejects malformed PHC hashes without throwing.
+    expect(await verifyPassword('not-a-hash', 'secret')).toBe(false);
+    expect(await verifyPassword('$argon2id$v=19$m=0,t=3,p=1$abc$def', 'secret')).toBe(false);
+    expect(await verifyPassword('$argon2id$v=19$m=65536,t=3,p=1$$def', 'secret')).toBe(false);
+
+    // parseCookieHeader tolerates malformed URI escapes.
+    const parsedCookies = parseCookieHeader('ddl_session=abc; bad=%E0%A4%A');
+    expect(parsedCookies.get('ddl_session')).toBe('abc');
+    expect(parsedCookies.get('bad')).toBe('%E0%A4%A');
+
+    // Unknown email on forgot password still returns 200 without sending email.
+    const unknownForgot = await forgotPost(
+      jsonReq('http://localhost/api/v1/auth/password/forgot', { email: 'missing@example.com' }),
+    );
+    expect(unknownForgot.status).toBe(200);
+    expect(sentEmails).toHaveLength(0);
+
+    // ConsoleEmailSender runs cleanly in test/dev/prod modes.
+    const prevNodeEnv = process.env['NODE_ENV'];
+    const consoleSender = new ConsoleEmailSender();
+    const stdoutSpy = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      (process.env as Record<string, string | undefined>)['NODE_ENV'] = 'development';
+      _resetConfig();
+      await consoleSender.sendPasswordResetEmail({
+        to: 'a@example.com',
+        resetUrl: 'http://localhost:3000/sign-in?resetToken=tok',
+        expiresInMinutes: 60,
+      });
+      expect(stdoutSpy).toHaveBeenCalledOnce();
+
+      (process.env as Record<string, string | undefined>)['NODE_ENV'] = 'production';
+      _resetConfig();
+      await consoleSender.sendPasswordResetEmail({
+        to: 'a@example.com',
+        resetUrl: 'http://localhost:3000/sign-in?resetToken=tok',
+        expiresInMinutes: 60,
+      });
+      expect(stderrSpy).toHaveBeenCalledOnce();
+    } finally {
+      (process.env as Record<string, string | undefined>)['NODE_ENV'] = prevNodeEnv;
+      _resetConfig();
+      stdoutSpy.mockRestore();
+      stderrSpy.mockRestore();
+    }
+  });
+
+  it('N-22: errorResponse maps unexpected exceptions to 500 INTERNAL with requestId and no stack trace', async () => {
+    const res = errorResponse(new Error('secret stack trace should never leak'), 'req_xyz', {
+      route: '/api/v1/auth/login',
+      method: 'POST',
+    });
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(text).not.toContain('secret stack trace should never leak');
+    const parsed = JSON.parse(text) as { error: { code: string; requestId: string } };
+    expect(parsed.error.code).toBe('INTERNAL');
+    expect(parsed.error.requestId).toBe('req_xyz');
+  });
+});

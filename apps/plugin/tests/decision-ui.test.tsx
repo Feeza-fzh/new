@@ -1,0 +1,503 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../src/ui/App.js';
+import { DRAFT_TTL_MS } from '../src/ui/hooks/use-decision-draft.js';
+
+declare global {
+  var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
+}
+
+async function renderNode(node: ReactNode) {
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  let root: Root | null = null;
+  await act(async () => {
+    root = createRoot(container);
+    root.render(node);
+  });
+  return {
+    container,
+    unmount: async () => {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+    },
+  };
+}
+
+function dispatchMainMessage(pluginMessage: unknown): void {
+  window.dispatchEvent(new MessageEvent('message', { data: { pluginMessage } }));
+}
+
+function setFieldValue(
+  el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement,
+  val: string,
+) {
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  setter?.call(el, val);
+  el.dispatchEvent(
+    new Event(el instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }),
+  );
+}
+
+function jsonRes(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function buttonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === text,
+  );
+}
+
+describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede (T-08)', () => {
+  let cleanups: Array<() => Promise<void>> = [];
+
+  beforeEach(() => {
+    cleanups = [];
+    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    for (const fn of cleanups) {
+      await fn();
+    }
+    vi.restoreAllMocks();
+  });
+
+  it('LOG-1..LOG-6, DEC-1, DEC-3, DEC-4, DET-1, STA-2, STA-4, EDT-1, EDT-2, N-24, N-28, N-40: end-to-end decision workflow', async () => {
+    const baseProject = {
+      id: 'proj-1',
+      name: 'Checkout',
+      description: null,
+      type: 'WEB_APP',
+      figmaFileKey: 'open-file-key',
+      figmaFileName: 'Open File',
+      decisionCount: 0,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const decisions: Array<Record<string, unknown>> = [];
+    const seenUrls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+        const u = String(url);
+        const method = init?.method ?? 'GET';
+        seenUrls.push(`${method} ${u}`);
+
+        if (u.endsWith('/api/v1/projects') && method === 'GET') {
+          return jsonRes({ items: [baseProject] });
+        }
+        if (u.endsWith('/api/v1/projects/proj-1') && method === 'GET') {
+          return jsonRes(baseProject);
+        }
+        if (u.includes('/api/v1/projects/proj-1/decisions') && method === 'GET') {
+          const parsedUrl = new URL(u, 'http://localhost');
+          const q = parsedUrl.searchParams.get('q');
+          const filtered = q
+            ? decisions.filter((d) => String(d['title']).toLowerCase().includes(q.toLowerCase()))
+            : decisions;
+          return jsonRes({
+            items: filtered,
+            totalCount: filtered.length,
+            nextCursor: null,
+          });
+        }
+        if (u.endsWith('/api/v1/projects/proj-1/decisions') && method === 'POST') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+          const created = {
+            id: 'dec-1',
+            projectId: 'proj-1',
+            title: body['title'],
+            context: body['context'] ?? null,
+            decisionMade: null,
+            rationale: null,
+            alternatives: null,
+            rejectionReason: null,
+            evidence: null,
+            evidenceLinks: body['evidenceLinks'] ?? [],
+            constraints: null,
+            status: body['status'] ?? 'PROPOSED',
+            decidedAt: body['decidedAt'] ?? new Date().toISOString(),
+            replacedById: null,
+            replacedBy: null,
+            replaces: [],
+            links: [
+              {
+                id: 'link-1',
+                decisionId: 'dec-1',
+                fileKey: 'open-file-key',
+                pageId: '0:1',
+                nodeId: '10:1',
+                nodeName: 'Card Frame',
+                nodeType: 'FRAME',
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+            revisions: [
+              {
+                id: 'rev-1',
+                decisionId: 'dec-1',
+                type: 'CREATED',
+                changes: [],
+                reason: null,
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          };
+          decisions.push(created);
+          return jsonRes(created, 201);
+        }
+        if (u.endsWith('/api/v1/decisions/dec-1') && method === 'GET') {
+          return jsonRes(decisions[0]);
+        }
+        if (u.endsWith('/api/v1/decisions/dec-1') && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+          const existing = decisions[0];
+          if (existing) {
+            existing['title'] = body['title'] ?? existing['title'];
+            existing['status'] = body['status'] ?? existing['status'];
+            existing['revisions'] = [
+              {
+                id: 'rev-2',
+                decisionId: 'dec-1',
+                type: 'STATUS_CHANGED',
+                changes: [{ field: 'status', from: 'PROPOSED', to: existing['status'] }],
+                reason: body['statusReason'] ?? null,
+                createdAt: new Date().toISOString(),
+              },
+              ...(existing['revisions'] as unknown[]),
+            ];
+          }
+          return jsonRes(existing);
+        }
+        if (u.endsWith('/api/v1/decisions/dec-1') && method === 'DELETE') {
+          decisions.splice(0, 1);
+          return new Response(null, { status: 204 });
+        }
+        if (u.endsWith('/api/v1/links/link-1') && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+          const existing = decisions[0];
+          if (existing) {
+            existing['links'] = [
+              {
+                id: 'link-1',
+                decisionId: 'dec-1',
+                fileKey: body['fileKey'],
+                pageId: body['pageId'],
+                nodeId: body['nodeId'],
+                nodeName: body['nodeName'],
+                nodeType: body['nodeType'],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ];
+          }
+          return jsonRes((existing?.['links'] as unknown[])[0]);
+        }
+        if (u.endsWith('/api/v1/decisions/dec-1/supersede') && method === 'POST') {
+          const existing = decisions[0];
+          if (existing) existing['status'] = 'SUPERSEDED';
+          return jsonRes(existing);
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+
+    const mounted = await renderNode(<App />);
+    cleanups.push(mounted.unmount);
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: 'user-1' });
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'token:user-1', value: 'tok-abc' });
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
+    });
+
+    // Open project into Decision Log -> LOG-6 empty prompt.
+    await act(async () => {
+      buttonByText(mounted.container, 'Open')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Record your first decision');
+
+    // Open New decision -> DEC-3 restores recent draft.
+    await act(async () => {
+      buttonByText(mounted.container, 'New decision')?.click();
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
+      dispatchMainMessage({
+        type: 'storage:value',
+        key: 'draft:user-1:proj-1',
+        value: {
+          title: 'Restored Draft Title',
+          status: 'PROPOSED',
+          decidedAtDate: '2026-11-30',
+          evidenceLinks: [],
+          links: [],
+          savedAt: Date.now() - 1000,
+        },
+      });
+    });
+    expect(mounted.container.textContent).toContain('Draft restored.');
+    expect((mounted.container.querySelector('#decision-title') as HTMLInputElement).value).toBe(
+      'Restored Draft Title',
+    );
+
+    // FIG-1, FIG-2: live selection updates and links selected node.
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'selection:changed',
+        nodes: [
+          {
+            nodeId: '10:1',
+            nodeName: 'Card Frame',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Checkout Page',
+          },
+        ],
+      });
+    });
+    expect(mounted.container.textContent).toContain('Figma selection (1)');
+    await act(async () => {
+      buttonByText(mounted.container, 'Link selected nodes')?.click();
+    });
+
+    // DEC-4: reject non-http URL, accept https URL.
+    const evUrl = mounted.container.querySelector(
+      '[aria-label="Evidence URL"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setFieldValue(evUrl, 'ftp://bad.example.com');
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Add link')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Enter a valid http:// or https:// URL.');
+    await act(async () => {
+      setFieldValue(evUrl, 'https://example.com/research');
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Add link')?.click();
+    });
+
+    // Save decision -> clears draft and navigates to DecisionDetail.
+    await act(async () => {
+      buttonByText(mounted.container, 'Save decision')?.click();
+    });
+    expect(window.parent.postMessage).toHaveBeenCalledWith(
+      { pluginMessage: { type: 'storage:set', key: 'draft:user-1:proj-1', value: null } },
+      '*',
+    );
+    expect(mounted.container.textContent).toContain('Restored Draft Title');
+    expect(mounted.container.textContent).toContain('Card Frame');
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
+    });
+
+    // DET-1: empty optional fields (e.g. "Alternatives considered") are hidden.
+    expect(mounted.container.textContent).not.toContain('Alternatives considered');
+
+    // FIG-4, N-28: clicking link sends link:navigate; 'missing' shows "Node not found" and keeps link.
+    const navLinkBtn = Array.from(mounted.container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Card Frame'),
+    );
+    await act(async () => {
+      navLinkBtn?.click();
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'navigate:result', result: 'missing' });
+    });
+    expect(mounted.container.textContent).toContain('Node not found');
+    expect(mounted.container.textContent).toContain('Card Frame');
+
+    // FIG-5: relink missing node with confirmation after selecting a new node.
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'selection:changed',
+        nodes: [
+          {
+            nodeId: '10:9',
+            nodeName: 'New Card',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Checkout Page',
+          },
+        ],
+      });
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Relink')?.click();
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Confirm relink')?.click();
+    });
+    expect(mounted.container.textContent).toContain('New Card');
+    expect(mounted.container.textContent).not.toContain('Node not found');
+
+    // STA-2, N-24: Edit status to REVISITED requires 5+ char reason; editing fields without status change does not.
+    await act(async () => {
+      buttonByText(mounted.container, 'Edit')?.click();
+    });
+    const statusSelect = mounted.container.querySelector('#decision-status') as HTMLSelectElement;
+    await act(async () => {
+      setFieldValue(statusSelect, 'REVISITED');
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Save decision')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Enter a reason of at least 5 characters.');
+
+    const reasonInput = mounted.container.querySelector('#status-reason') as HTMLTextAreaElement;
+    await act(async () => {
+      setFieldValue(reasonInput, 'Usability study showed confusion');
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Save decision')?.click();
+    });
+    expect(mounted.container.textContent).toContain('STATUS_CHANGED');
+
+    // Re-open Edit on the now-REVISITED decision: no reason field required when status stays REVISITED.
+    await act(async () => {
+      buttonByText(mounted.container, 'Edit')?.click();
+    });
+    expect(mounted.container.querySelector('#status-reason')).toBeNull();
+    await act(async () => {
+      buttonByText(mounted.container, 'Cancel')?.click();
+    });
+
+    // STA-3, N-25: Supersede screen excludes self from replacement dropdown.
+    await act(async () => {
+      buttonByText(mounted.container, 'Supersede')?.click();
+    });
+    const optionTexts = Array.from(
+      mounted.container.querySelectorAll('#replacement-select option'),
+    ).map((o) => o.textContent);
+    expect(optionTexts).not.toContain('Restored Draft Title');
+    await act(async () => {
+      buttonByText(mounted.container, 'Cancel')?.click();
+    });
+
+    // EDT-2, N-40: Delete requires confirmation dialog.
+    await act(async () => {
+      buttonByText(mounted.container, 'Delete')?.click();
+    });
+    expect(mounted.container.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => {
+      const dialogDelete = Array.from(
+        mounted.container.querySelectorAll('[role="dialog"] button'),
+      ).find((b) => b.textContent?.trim() === 'Delete') as HTMLButtonElement | undefined;
+      dialogDelete?.click();
+    });
+    expect(mounted.container.textContent).toContain('Record your first decision');
+
+    // LOG-6: searching with no matches shows "Clear filters".
+    const searchInput = mounted.container.querySelector(
+      '[aria-label="Search decisions"]',
+    ) as HTMLInputElement;
+    await act(async () => {
+      setFieldValue(searchInput, 'nonexistent');
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Search')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Clear filters');
+    expect(seenUrls.some((u) => u.includes('order=desc'))).toBe(true);
+  });
+
+  it('DEC-3: expired drafts older than 7 days are cleared instead of restored', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request) => {
+        const u = String(url);
+        if (u.endsWith('/api/v1/projects')) {
+          return jsonRes({
+            items: [
+              {
+                id: 'proj-1',
+                name: 'App',
+                description: null,
+                type: 'OTHER',
+                figmaFileKey: null,
+                figmaFileName: null,
+                decisionCount: 0,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+          });
+        }
+        if (u.endsWith('/api/v1/projects/proj-1')) {
+          return jsonRes({
+            id: 'proj-1',
+            name: 'App',
+            description: null,
+            type: 'OTHER',
+            figmaFileKey: null,
+            figmaFileName: null,
+            decisionCount: 0,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+        }
+        return jsonRes({ items: [], totalCount: 0, nextCursor: null });
+      }),
+    );
+
+    const mounted = await renderNode(<App />);
+    cleanups.push(mounted.unmount);
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: 'user-1' });
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'token:user-1', value: 'tok-abc' });
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Open')?.click();
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'New decision')?.click();
+    });
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'storage:value',
+        key: 'draft:user-1:proj-1',
+        value: {
+          title: 'Stale Draft',
+          savedAt: Date.now() - DRAFT_TTL_MS - 60_000,
+        },
+      });
+    });
+
+    expect((mounted.container.querySelector('#decision-title') as HTMLInputElement).value).toBe('');
+    expect(window.parent.postMessage).toHaveBeenCalledWith(
+      { pluginMessage: { type: 'storage:set', key: 'draft:user-1:proj-1', value: null } },
+      '*',
+    );
+  });
+});

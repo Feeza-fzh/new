@@ -1,0 +1,12 @@
+dist/
+coverage/
+node_modules/
+.next/
+apps/web/next-env.d.ts
+apps/plugin/src/ui/tokens.css
+apps/web/src/app/tokens.css
+pnpm-lock.yaml
+Docs/
+.agents/
+*.md
+!apps/plugin/README.md

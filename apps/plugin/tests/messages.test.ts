@@ -1,0 +1,226 @@
+import { MainToUiMessage } from '@ddl/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { handleUiMessage, processUiMessage, registerMessageHandler } from '../src/main/messages.js';
+import { resetSelectionSubscription } from '../src/main/selection.js';
+
+type MockNode = {
+  id: string;
+  name: string;
+  type: string;
+  parent: MockNode | null;
+};
+
+function createMockFigma() {
+  const storage = new Map<string, unknown>();
+  const listeners = new Map<string, Set<() => void>>();
+
+  const pageA: MockNode = { id: '0:1', name: 'Page 1', type: 'PAGE', parent: null };
+  const pageB: MockNode = { id: '0:2', name: 'Page 2', type: 'PAGE', parent: null };
+  const frame1: MockNode = { id: '1:10', name: 'Hero Frame', type: 'FRAME', parent: pageA };
+  const group1: MockNode = { id: '1:11', name: 'Inner Group', type: 'GROUP', parent: frame1 };
+  const button2: MockNode = { id: '2:20', name: 'CTA Button', type: 'INSTANCE', parent: pageB };
+
+  const nodeMap = new Map<string, MockNode>([
+    [pageA.id, pageA],
+    [pageB.id, pageB],
+    [frame1.id, frame1],
+    [group1.id, group1],
+    [button2.id, button2],
+  ]);
+
+  const mockFigma = {
+    fileKey: 'file-key-123' as string | undefined,
+    root: { name: 'Checkout Redesign' },
+    currentPage: {
+      id: pageA.id,
+      name: pageA.name,
+      selection: [group1] as MockNode[],
+    },
+    ui: {
+      postMessage: vi.fn(),
+      resize: vi.fn(),
+      onmessage: null as ((msg: unknown) => void) | null,
+    },
+    viewport: {
+      scrollAndZoomIntoView: vi.fn(),
+    },
+    clientStorage: {
+      getAsync: vi.fn(async (key: string) => storage.get(key)),
+      setAsync: vi.fn(async (key: string, value: unknown) => {
+        storage.set(key, value);
+      }),
+      deleteAsync: vi.fn(async (key: string) => {
+        storage.delete(key);
+      }),
+      keysAsync: vi.fn(async () => Array.from(storage.keys())),
+    },
+    getNodeByIdAsync: vi.fn(async (id: string) => nodeMap.get(id) ?? null),
+    setCurrentPageAsync: vi.fn(async (page: MockNode) => {
+      mockFigma.currentPage.id = page.id;
+      mockFigma.currentPage.name = page.name;
+    }),
+    openExternal: vi.fn(),
+    on: vi.fn((event: string, cb: () => void) => {
+      const set = listeners.get(event) ?? new Set();
+      set.add(cb);
+      listeners.set(event, set);
+    }),
+    off: vi.fn((event: string, cb: () => void) => {
+      listeners.get(event)?.delete(cb);
+    }),
+    emit(event: string) {
+      for (const cb of listeners.get(event) ?? []) {
+        cb();
+      }
+    },
+    storage,
+    nodes: { pageA, pageB, frame1, group1, button2 },
+  };
+
+  return mockFigma;
+}
+
+describe('main thread message handlers (A-01, A-02, L-04, N-15, N-20, N-28, T-08)', () => {
+  let mockFigma: ReturnType<typeof createMockFigma>;
+
+  beforeEach(() => {
+    mockFigma = createMockFigma();
+    vi.stubGlobal('figma', mockFigma);
+  });
+
+  afterEach(() => {
+    resetSelectionSubscription();
+    vi.unstubAllGlobals();
+  });
+
+  it('A-01, N-20, T-08: handleUiMessage drops invalid messages without throwing or posting', () => {
+    for (const invalid of [
+      null,
+      undefined,
+      {},
+      { type: 'create-shapes', count: 5 },
+      { type: 'ui:resize', width: 200 },
+      { type: 'open:external', url: 'javascript:alert(1)' },
+    ]) {
+      let accepted = true;
+      expect(() => {
+        accepted = handleUiMessage(invalid);
+      }).not.toThrow();
+      expect(accepted).toBe(false);
+    }
+    expect(mockFigma.ui.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('A-01, N-20, T-08: registerMessageHandler wires figma.ui.onmessage to drop invalid messages', () => {
+    registerMessageHandler();
+    expect(typeof mockFigma.ui.onmessage).toBe('function');
+
+    expect(() => mockFigma.ui.onmessage?.({ type: 'invalid' })).not.toThrow();
+    expect(mockFigma.ui.postMessage).not.toHaveBeenCalled();
+  });
+
+  it('FIG-1, PRD 7.2: selection:subscribe sends initial selection and updates on selectionchange', async () => {
+    const ok = await processUiMessage({ type: 'selection:subscribe' });
+    expect(ok).toBe(true);
+
+    expect(mockFigma.ui.postMessage).toHaveBeenCalledTimes(1);
+    const firstPayload = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0]);
+    expect(firstPayload).toEqual({
+      type: 'selection:changed',
+      nodes: [
+        {
+          nodeId: '1:11',
+          nodeName: 'Inner Group',
+          nodeType: 'GROUP',
+          pageId: '0:1',
+          pageName: 'Page 1',
+        },
+      ],
+    });
+
+    mockFigma.currentPage.selection = [];
+    mockFigma.emit('selectionchange');
+    expect(mockFigma.ui.postMessage).toHaveBeenCalledTimes(2);
+    const secondPayload = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[1]?.[0]);
+    expect(secondPayload).toEqual({ type: 'selection:changed', nodes: [] });
+  });
+
+  it('A5: file:info returns figma.fileKey when present, or stable UUID fallback when missing', async () => {
+    await processUiMessage({ type: 'file:info' });
+    const withKey = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0]);
+    expect(withKey).toEqual({
+      type: 'file:info',
+      fileKey: 'file-key-123',
+      fileName: 'Checkout Redesign',
+    });
+
+    mockFigma.fileKey = undefined;
+    await processUiMessage({ type: 'file:info' });
+    const fallback1 = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[1]?.[0]);
+    expect(fallback1.type).toBe('file:info');
+    if (fallback1.type === 'file:info') {
+      expect(fallback1.fileKey).toMatch(/^[0-9a-f-]{36}$/);
+      await processUiMessage({ type: 'file:info' });
+      const fallback2 = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[2]?.[0]);
+      expect(fallback2).toEqual(fallback1);
+    }
+  });
+
+  it('FIG-4, L-04, N-28: link:navigate switches page and selects node, or posts missing without altering storage', async () => {
+    mockFigma.storage.set('token:u1', 'tok');
+
+    await processUiMessage({ type: 'link:navigate', pageId: '0:2', nodeId: '2:20' });
+    expect(mockFigma.getNodeByIdAsync).toHaveBeenCalledWith('2:20');
+    expect(mockFigma.setCurrentPageAsync).toHaveBeenCalledWith(mockFigma.nodes.pageB);
+    expect(mockFigma.currentPage.selection).toEqual([mockFigma.nodes.button2]);
+    expect(mockFigma.viewport.scrollAndZoomIntoView).toHaveBeenCalledWith([
+      mockFigma.nodes.button2,
+    ]);
+    expect(MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0])).toEqual({
+      type: 'navigate:result',
+      result: 'ok',
+    });
+
+    await processUiMessage({ type: 'link:navigate', pageId: '0:2', nodeId: '999:999' });
+    expect(MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[1]?.[0])).toEqual({
+      type: 'navigate:result',
+      result: 'missing',
+    });
+    expect(mockFigma.storage.get('token:u1')).toBe('tok');
+  });
+
+  it('DEC-3, AUTH-3, N-15: storage:set and storage:get persist drafts and clearing token deletes user drafts', async () => {
+    await processUiMessage({ type: 'storage:set', key: 'token:u1', value: 'raw-tok' });
+    await processUiMessage({
+      type: 'storage:set',
+      key: 'draft:u1:proj1',
+      value: { title: 'Keep padding' },
+    });
+    await processUiMessage({
+      type: 'storage:set',
+      key: 'draft:u2:proj2',
+      value: { title: 'Other user draft' },
+    });
+
+    await processUiMessage({ type: 'storage:get', key: 'draft:u1:proj1' });
+    expect(MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0])).toEqual({
+      type: 'storage:value',
+      key: 'draft:u1:proj1',
+      value: { title: 'Keep padding' },
+    });
+
+    // Clearing u1's token deletes token:u1 and draft:u1:* while leaving u2 untouched.
+    await processUiMessage({ type: 'storage:set', key: 'token:u1', value: null });
+    expect(mockFigma.storage.has('token:u1')).toBe(false);
+    expect(mockFigma.storage.has('draft:u1:proj1')).toBe(false);
+    expect(mockFigma.storage.has('draft:u2:proj2')).toBe(true);
+  });
+
+  it('AUTH-2, UI-1: open:external and ui:resize forward validated requests to Figma', async () => {
+    await processUiMessage({ type: 'open:external', url: 'https://example.com/device?code=ABCD' });
+    expect(mockFigma.openExternal).toHaveBeenCalledWith('https://example.com/device?code=ABCD');
+
+    await processUiMessage({ type: 'ui:resize', width: 320 });
+    expect(mockFigma.ui.resize).toHaveBeenCalledWith(320, 560);
+  });
+});

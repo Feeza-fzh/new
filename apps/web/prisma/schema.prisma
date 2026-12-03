@@ -1,0 +1,282 @@
+// Design Decision Log MVP schema — copied verbatim from PRD section 10 (L-05, L-06).
+// Phase 2 models/enums/fields (AiDraftStatus, AiDraft, User.aiConsent, etc.) are omitted (L-07).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum DecisionStatus {
+  PROPOSED
+  ACCEPTED
+  REVISITED
+  SUPERSEDED
+}
+
+enum ProjectType {
+  WEB_APP
+  MOBILE_APP
+  DESIGN_SYSTEM
+  MARKETING_SITE
+  OTHER
+}
+
+enum PlanTier {
+  FREE
+  PRO
+}
+
+enum BillingInterval {
+  MONTHLY
+  YEARLY
+}
+
+enum Currency {
+  USD
+  NGN
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESSFUL
+  FAILED
+  REFUNDED
+}
+
+enum SessionKind {
+  PLUGIN
+  WEB
+}
+
+enum DeviceCodeStatus {
+  PENDING
+  APPROVED
+  CONSUMED
+}
+
+enum RevisionType {
+  CREATED
+  EDITED
+  STATUS_CHANGED
+  LINK_ADDED
+  LINK_REMOVED
+  LINK_RELINKED
+}
+
+enum UsageEventType {
+  DECISION_VIEWED
+  SEARCH_RUN
+  EXPORT_RUN
+  LIMIT_HIT
+}
+
+model User {
+  id              String             @id @default(cuid())
+  email           String             @unique
+  passwordHash    String
+  emailVerifiedAt DateTime?
+  plan            PlanTier           @default(FREE)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  sessions        Session[]
+  deviceCodes     DeviceCode[]
+  passwordResets  PasswordReset[]
+  projects        Project[]
+  revisions       DecisionRevision[]
+  subscription    Subscription?
+  payments        Payment[]
+  usageEvents     UsageEvent[]
+}
+
+model Session {
+  id         String      @id @default(cuid())
+  userId     String
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind       SessionKind
+  tokenHash  String      @unique
+  createdAt  DateTime    @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastUsedAt DateTime?
+
+  @@index([userId])
+}
+
+model DeviceCode {
+  id             String           @id @default(cuid())
+  deviceCodeHash String           @unique
+  userCode       String           @unique
+  status         DeviceCodeStatus @default(PENDING)
+  userId         String?
+  user           User?            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt      DateTime         @default(now())
+  expiresAt      DateTime
+  lastPolledAt   DateTime?
+
+  @@index([expiresAt])
+}
+
+model PasswordReset {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+}
+
+model Project {
+  id            String      @id @default(cuid())
+  userId        String
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name          String
+  description   String?
+  type          ProjectType @default(OTHER)
+  figmaFileKey  String?
+  figmaFileName String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  decisions     Decision[]
+
+  @@unique([id, userId])
+  @@index([userId, createdAt])
+}
+
+model Decision {
+  id              String                   @id @default(cuid())
+  projectId       String
+  project         Project                  @relation(fields: [projectId, userId], references: [id, userId], onDelete: Cascade)
+  userId          String
+  title           String
+  context         String?                  @db.Text
+  decisionMade    String?                  @db.Text
+  rationale       String?                  @db.Text
+  alternatives    String?                  @db.Text
+  rejectionReason String?                  @db.Text
+  evidence        String?                  @db.Text
+  evidenceLinks   Json                     @default("[]")
+  constraints     String?                  @db.Text
+  status          DecisionStatus           @default(PROPOSED)
+  decidedAt       DateTime                 @default(now())
+  replacedById    String?
+  replacedBy      Decision?                @relation("Supersede", fields: [replacedById], references: [id], onDelete: SetNull)
+  replaces        Decision[]               @relation("Supersede")
+  searchVector    Unsupported("tsvector")?
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+  links           FigmaLink[]
+  revisions       DecisionRevision[]
+
+  @@index([projectId, decidedAt(sort: Desc), id])
+  @@index([projectId, status])
+  @@index([userId])
+}
+
+model FigmaLink {
+  id         String   @id @default(cuid())
+  decisionId String
+  decision   Decision @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+  fileKey    String
+  pageId     String
+  nodeId     String
+  nodeName   String
+  nodeType   String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([decisionId, fileKey, nodeId])
+  @@index([fileKey, nodeId])
+}
+
+model DecisionRevision {
+  id         String       @id @default(cuid())
+  decisionId String
+  decision   Decision     @relation(fields: [decisionId], references: [id], onDelete: Cascade)
+  userId     String
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type       RevisionType
+  changes    Json         @default("[]")
+  reason     String?
+  createdAt  DateTime     @default(now())
+
+  @@index([decisionId, createdAt])
+}
+
+model Subscription {
+  id                String             @id @default(cuid())
+  userId            String             @unique
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          String             @default("flutterwave")
+  flwPlanId         String
+  flwSubscriptionId String?
+  interval          BillingInterval
+  currency          Currency
+  status            SubscriptionStatus
+  currentPeriodEnd  DateTime
+  cancelAtPeriodEnd Boolean            @default(false)
+  pastDueSince      DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+}
+
+model Payment {
+  id               String          @id @default(cuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  txRef            String          @unique
+  flwTransactionId String?         @unique
+  amount           Decimal         @db.Decimal(12, 2)
+  taxAmount        Decimal?        @db.Decimal(12, 2)
+  currency         Currency
+  interval         BillingInterval
+  status           PaymentStatus   @default(PENDING)
+  paidAt           DateTime?
+  refundedAt       DateTime?
+  createdAt        DateTime        @default(now())
+
+  @@index([userId, createdAt])
+}
+
+model WebhookEvent {
+  id          String    @id @default(cuid())
+  provider    String    @default("flutterwave")
+  eventKey    String    @unique
+  type        String
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+}
+
+model RateLimitBucket {
+  key         String
+  windowStart DateTime
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@index([windowStart])
+}
+
+model UsageEvent {
+  id        String         @id @default(cuid())
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projectId String?
+  type      UsageEventType
+  createdAt DateTime       @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+}

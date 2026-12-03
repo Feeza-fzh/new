@@ -1,0 +1,58 @@
+import { z } from 'zod';
+
+// A-01, N-20, PRD 7.2: shared discriminated unions for plugin <-> UI messages.
+export const UiToMainMessage = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('selection:subscribe') }),
+  z.object({ type: z.literal('file:info') }),
+  z.object({
+    type: z.literal('link:navigate'),
+    pageId: z.string().min(1),
+    nodeId: z.string().min(1),
+  }),
+  z.object({ type: z.literal('storage:get'), key: z.string().min(1) }),
+  z.object({ type: z.literal('storage:set'), key: z.string().min(1), value: z.unknown() }),
+  z.object({
+    type: z.literal('open:external'),
+    url: z
+      .string()
+      .url()
+      .refine((u) => /^https?:\/\//.test(u), 'Only http and https URLs are allowed'),
+  }),
+  // UI-1: allow the UI to resize the plugin window within the allowed range.
+  z.object({
+    type: z.literal('ui:resize'),
+    width: z.number().int().min(320).max(560),
+  }),
+]);
+
+export const MainToUiMessage = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('selection:changed'),
+    nodes: z.array(
+      z.object({
+        nodeId: z.string().min(1),
+        nodeName: z.string(),
+        nodeType: z.string(),
+        pageId: z.string().min(1),
+        pageName: z.string(),
+      }),
+    ),
+  }),
+  z.object({
+    type: z.literal('file:info'),
+    fileKey: z.string().nullable(),
+    fileName: z.string(),
+  }),
+  z.object({
+    type: z.literal('navigate:result'),
+    result: z.enum(['ok', 'missing']),
+  }),
+  z.object({
+    type: z.literal('storage:value'),
+    key: z.string().min(1),
+    value: z.unknown(),
+  }),
+]);
+
+export type UiToMain = z.infer<typeof UiToMainMessage>;
+export type MainToUi = z.infer<typeof MainToUiMessage>;

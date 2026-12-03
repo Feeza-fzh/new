@@ -1,0 +1,15 @@
+{
+  // Use the workspace's own TypeScript installation so versions never drift.
+  "typescript.tsdk": "node_modules/typescript/lib",
+
+  // Project-references mode: VS Code routes each file through its owning
+  // tsconfig project (e.g. vite.config.ts → tsconfig.node.json) instead of
+  // always using the first tsconfig.json it finds in the folder.
+  "typescript.enableProjectDiagnostics": true,
+
+  // Tell the TS language server to respect composite project references so
+  // apps/plugin/tsconfig.node.json is applied to vite.config.ts and
+  // vitest.config.ts, giving them @types/node without leaking into the
+  // main-thread or UI tsconfigs.
+  "typescript.preferences.useProjectReferences": true
+}

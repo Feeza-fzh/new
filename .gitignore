@@ -1,0 +1,20 @@
+# Node
+*.log
+*.log.*
+node_modules
+
+out/
+dist/
+coverage/
+code.js
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.local
+.env.*.local
+
+
+# antigravity rules
+.agents/rules/projectscope.md
+.agents/rules/locked-choices.md
