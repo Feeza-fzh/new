@@ -175,28 +175,82 @@ export async function authenticateLogoutActor(request: Request): Promise<Authent
   return authenticateWebSession(request, { requireCsrf: true });
 }
 
-export function buildWebAuthSetCookies(rawToken: string): string[] {
+export type WebCookieOptions = {
+  readonly name: string;
+  readonly httpOnly: boolean;
+  readonly sameSite: 'Lax';
+  readonly secure: boolean;
+  readonly path: '/';
+  readonly maxAge: number;
+};
+
+/**
+ * Single source of truth for web session & CSRF cookie attributes (N-14, N-15).
+ * Session cookies are HttpOnly, SameSite=Lax, Secure in production, 30-day Max-Age.
+ */
+export function getWebCookieConfig(): {
+  readonly session: WebCookieOptions;
+  readonly csrf: WebCookieOptions;
+  readonly preLoginCsrf: WebCookieOptions;
+} {
   const isProd = config().NODE_ENV === 'production';
-  const secureFlag = isProd ? '; Secure' : '';
+  return {
+    session: {
+      name: SESSION_COOKIE_NAME,
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isProd,
+      path: '/',
+      maxAge: SESSION_TTL_SECONDS,
+    },
+    csrf: {
+      name: CSRF_COOKIE_NAME,
+      httpOnly: false,
+      sameSite: 'Lax',
+      secure: isProd,
+      path: '/',
+      maxAge: SESSION_TTL_SECONDS,
+    },
+    preLoginCsrf: {
+      name: CSRF_COOKIE_NAME,
+      httpOnly: false,
+      sameSite: 'Lax',
+      secure: isProd,
+      path: '/',
+      maxAge: 3600,
+    },
+  };
+}
+
+function serializeCookie(
+  options: WebCookieOptions,
+  value: string,
+  maxAgeOverride?: number,
+): string {
+  const maxAge = maxAgeOverride ?? options.maxAge;
+  const parts = [`${options.name}=${encodeURIComponent(value)}`, `Path=${options.path}`];
+  if (options.httpOnly) {
+    parts.push('HttpOnly');
+  }
+  parts.push(`SameSite=${options.sameSite}`, `Max-Age=${maxAge}`);
+  if (options.secure) {
+    parts.push('Secure');
+  }
+  return parts.join('; ');
+}
+
+export function buildWebAuthSetCookies(rawToken: string): string[] {
+  const cookies = getWebCookieConfig();
   const csrfToken = generateOpaqueToken(24);
-  return [
-    `${SESSION_COOKIE_NAME}=${encodeURIComponent(rawToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}${secureFlag}`,
-    `${CSRF_COOKIE_NAME}=${encodeURIComponent(csrfToken)}; Path=/; SameSite=Lax; Max-Age=${SESSION_TTL_SECONDS}${secureFlag}`,
-  ];
+  return [serializeCookie(cookies.session, rawToken), serializeCookie(cookies.csrf, csrfToken)];
 }
 
 export function buildRotatedCsrfSetCookie(): string {
-  const isProd = config().NODE_ENV === 'production';
-  const secureFlag = isProd ? '; Secure' : '';
-  const csrfToken = generateOpaqueToken(24);
-  return `${CSRF_COOKIE_NAME}=${encodeURIComponent(csrfToken)}; Path=/; SameSite=Lax; Max-Age=3600${secureFlag}`;
+  const cookies = getWebCookieConfig();
+  return serializeCookie(cookies.preLoginCsrf, generateOpaqueToken(24));
 }
 
 export function buildClearAuthSetCookies(): string[] {
-  const isProd = config().NODE_ENV === 'production';
-  const secureFlag = isProd ? '; Secure' : '';
-  return [
-    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
-    `${CSRF_COOKIE_NAME}=; Path=/; SameSite=Lax; Max-Age=0${secureFlag}`,
-  ];
+  const cookies = getWebCookieConfig();
+  return [serializeCookie(cookies.session, '', 0), serializeCookie(cookies.csrf, '', 0)];
 }

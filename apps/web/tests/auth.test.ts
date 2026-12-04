@@ -30,7 +30,14 @@ import { POST as resetPost } from '../src/app/api/v1/auth/password/reset/route.j
 import { POST as signupPost } from '../src/app/api/v1/auth/signup/route.js';
 import { sha256Hex, verifyPassword } from '../src/server/auth/crypto.js';
 import { assertPluginVersion, errorResponse } from '../src/server/auth/http.js';
-import { authenticateBearer, parseCookieHeader } from '../src/server/auth/session.js';
+import {
+  authenticateBearer,
+  authenticateWebSession,
+  buildWebAuthSetCookies,
+  getWebCookieConfig,
+  parseCookieHeader,
+  SESSION_TTL_DAYS,
+} from '../src/server/auth/session.js';
 import {
   _setEmailSender,
   ConsoleEmailSender,
@@ -468,7 +475,7 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     const firstJar = extractCookieJar(signupRes);
     expect(firstJar.csrfToken).not.toBe(preToken1);
 
-    // Login without pre-login CSRF fails 403.
+    // Login without pre-login CSRF fails 403, and mismatched CSRF also fails 403.
     const loginNoCsrf = await loginPost(
       jsonReq('http://localhost/api/v1/auth/login', {
         email: 'csrf@example.com',
@@ -476,6 +483,21 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
       }),
     );
     expect(loginNoCsrf.status).toBe(403);
+
+    const loginBadCsrf = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'csrf@example.com',
+          password: 'strong-password-10',
+        },
+        {
+          cookie: `ddl_csrf=${encodeURIComponent(preToken2)}`,
+          'x-csrf-token': 'wrong-csrf-token',
+        },
+      ),
+    );
+    expect(loginBadCsrf.status).toBe(403);
 
     // Login sending an older ddl_session + pre-login CSRF rotates CSRF and revokes the older session.
     const oldSessionPair = firstJar.cookieHeader
@@ -495,9 +517,41 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
       ),
     );
     expect(loginRes.status).toBe(200);
+    const loginSetCookies = loginRes.headers.getSetCookie();
+    const sessionSetCookie = loginSetCookies.find((c) => c.startsWith('ddl_session=')) ?? '';
+    expect(sessionSetCookie).toContain('HttpOnly');
+    expect(sessionSetCookie).toContain('SameSite=Lax');
+    expect(sessionSetCookie).toContain(`Max-Age=${SESSION_TTL_DAYS * 24 * 60 * 60}`);
+
     const secondJar = extractCookieJar(loginRes);
     expect(secondJar.csrfToken).not.toBe(preToken2);
     expect(secondJar.csrfToken).not.toBe(firstJar.csrfToken);
+
+    // Returned session + CSRF cookies are immediately active for authenticated web requests.
+    const activeActor = await authenticateWebSession(
+      new Request('http://localhost/api/v1/auth/device/approve', {
+        method: 'POST',
+        headers: { cookie: secondJar.cookieHeader, 'x-csrf-token': secondJar.csrfToken },
+      }),
+      { requireCsrf: true },
+    );
+    expect(activeActor.email).toBe('csrf@example.com');
+
+    // Cookie config enforces Secure flag in production and omits it in non-production (N-14).
+    const prevEnv = process.env['NODE_ENV'];
+    try {
+      (process.env as Record<string, string | undefined>)['NODE_ENV'] = 'production';
+      _resetConfig();
+      const prodCfg = getWebCookieConfig();
+      expect(prodCfg.session.httpOnly).toBe(true);
+      expect(prodCfg.session.sameSite).toBe('Lax');
+      expect(prodCfg.session.secure).toBe(true);
+      expect(prodCfg.session.maxAge).toBe(SESSION_TTL_DAYS * 24 * 60 * 60);
+      expect(buildWebAuthSetCookies('tok').every((c) => c.includes('; Secure'))).toBe(true);
+    } finally {
+      (process.env as Record<string, string | undefined>)['NODE_ENV'] = prevEnv;
+      _resetConfig();
+    }
 
     // Prior session from before login is now revoked on the server (anti-session-fixation).
     const staleLogout = await logoutPost(
