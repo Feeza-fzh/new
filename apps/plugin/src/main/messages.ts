@@ -7,7 +7,10 @@ import { readCurrentSelection, subscribeToSelectionChanges } from './selection.j
 import { readStorageValue, writeStorageValue } from './storage.js';
 
 const FILE_KEY_STORAGE_KEY = 'ddl:fileKey';
+const FILE_PLUGIN_DATA_KEY = 'ddl:fileId';
 const PLUGIN_HEIGHT = 560;
+
+let lastSentFileName: string | null = null;
 
 function generateUuid(): string {
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -17,10 +20,23 @@ function generateUuid(): string {
   });
 }
 
-// A5 fallback: use figma.fileKey when readable, otherwise persist a per-file UUID in clientStorage.
+// A5 fallback: use figma.fileKey when readable, otherwise persist a per-document UUID in
+// figma.root pluginData so separate draft files never collide.
 async function resolveFileKey(): Promise<string> {
   if (typeof figma.fileKey === 'string' && figma.fileKey.length > 0) {
     return figma.fileKey;
+  }
+  if (
+    typeof figma.root.getPluginData === 'function' &&
+    typeof figma.root.setPluginData === 'function'
+  ) {
+    const docId = figma.root.getPluginData(FILE_PLUGIN_DATA_KEY);
+    if (docId.length > 0) {
+      return docId;
+    }
+    const fallbackId = generateUuid();
+    figma.root.setPluginData(FILE_PLUGIN_DATA_KEY, fallbackId);
+    return fallbackId;
   }
   const stored: unknown = await figma.clientStorage.getAsync(FILE_KEY_STORAGE_KEY);
   if (typeof stored === 'string' && stored.length > 0) {
@@ -35,6 +51,27 @@ function postToUi(message: MainToUi): void {
   figma.ui.postMessage(MainToUiMessage.parse(message));
 }
 
+async function sendCurrentFileInfo(): Promise<void> {
+  const fileKey = await resolveFileKey();
+  const fileName = figma.root.name;
+  lastSentFileName = fileName;
+  postToUi({
+    type: 'file:info',
+    fileKey,
+    fileName,
+  });
+}
+
+function checkFileNameChange(): void {
+  if (lastSentFileName !== null && figma.root.name !== lastSentFileName) {
+    void sendCurrentFileInfo();
+  }
+}
+
+export function resetFileInfoState(): void {
+  lastSentFileName = null;
+}
+
 /** Validate and dispatch a UI -> main message asynchronously. Returns false for invalid payloads. */
 export async function processUiMessage(raw: unknown): Promise<boolean> {
   const parsed = UiToMainMessage.safeParse(raw);
@@ -45,7 +82,7 @@ export async function processUiMessage(raw: unknown): Promise<boolean> {
   const msg = parsed.data;
   switch (msg.type) {
     case 'selection:subscribe':
-      subscribeToSelectionChanges(postToUi);
+      subscribeToSelectionChanges(postToUi, checkFileNameChange);
       postToUi({
         type: 'selection:changed',
         nodes: readCurrentSelection(),
@@ -53,12 +90,7 @@ export async function processUiMessage(raw: unknown): Promise<boolean> {
       return true;
 
     case 'file:info': {
-      const fileKey = await resolveFileKey();
-      postToUi({
-        type: 'file:info',
-        fileKey,
-        fileName: figma.root.name,
-      });
+      await sendCurrentFileInfo();
       return true;
     }
 

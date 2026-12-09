@@ -491,4 +491,134 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     const events = await db.usageEvent.findMany({ where: { userId: user.id } });
     expect(events.map((e) => e.type).sort()).toStrictEqual(['DECISION_VIEWED', 'SEARCH_RUN']);
   });
+
+  it('FIG-6, N-01, N-02, N-11: file-key lookup preserves legacy records, idempotent file workspace create, and frame/whole-file scope filters', async () => {
+    const db = await getTestDb();
+    const user = await createUser({ plan: 'FREE' });
+    const { rawToken } = await createSessionRecord(db, { userId: user.id, kind: 'PLUGIN' });
+
+    // 1) Legacy project with figmaFileKey = null but a decision linked to 'legacy-file-1' is still found by fileKey.
+    const legacyProject = await createProject({
+      userId: user.id,
+      name: 'Legacy Project',
+    });
+    const legacyDecision = await createDecision({
+      userId: user.id,
+      projectId: legacyProject.id,
+      title: 'Legacy frame decision',
+    });
+    await db.figmaLink.create({
+      data: {
+        decisionId: legacyDecision.id,
+        fileKey: 'legacy-file-1',
+        pageId: '0:1',
+        nodeId: '5:5',
+        nodeName: 'Legacy Hero',
+        nodeType: 'FRAME',
+      },
+    });
+
+    const legacyLookup = await projectsGet(
+      authReq('http://localhost/api/v1/projects?fileKey=legacy-file-1', 'GET', rawToken),
+    );
+    expect(legacyLookup.status).toBe(200);
+    const legacyItems = ((await legacyLookup.json()) as { items: Array<{ id: string }> }).items;
+    expect(legacyItems.map((p) => p.id)).toStrictEqual([legacyProject.id]);
+
+    // 2) Creating a file workspace for the same figmaFileKey twice is idempotent and does not consume an extra slot.
+    const file1a = await projectCreatePost(
+      authReq('http://localhost/api/v1/projects', 'POST', rawToken, {
+        name: 'Checkout v4',
+        type: 'OTHER',
+        figmaFileKey: 'file-key-A',
+        figmaFileName: 'Checkout v4',
+      }),
+    );
+    expect(file1a.status).toBe(201);
+    const createdA = (await file1a.json()) as { id: string };
+
+    const file1b = await projectCreatePost(
+      authReq('http://localhost/api/v1/projects', 'POST', rawToken, {
+        name: 'Checkout v4 Renamed',
+        type: 'OTHER',
+        figmaFileKey: 'file-key-A',
+        figmaFileName: 'Checkout v4 Renamed',
+      }),
+    );
+    expect(file1b.status).toBe(201);
+    expect(((await file1b.json()) as { id: string }).id).toBe(createdA.id);
+
+    // 3) Create frame-linked decision and whole-file (unlinked) decision inside file-key-A.
+    const frameDecRes = await decisionCreatePost(
+      authReq(`http://localhost/api/v1/projects/${createdA.id}/decisions`, 'POST', rawToken, {
+        title: 'Shipping sheet placement',
+        links: [
+          {
+            fileKey: 'file-key-A',
+            pageId: '0:1',
+            nodeId: '100:1',
+            nodeName: 'Shipping Sheet',
+            nodeType: 'FRAME',
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: createdA.id }) },
+    );
+    expect(frameDecRes.status).toBe(201);
+
+    const wholeFileDecRes = await decisionCreatePost(
+      authReq(`http://localhost/api/v1/projects/${createdA.id}/decisions`, 'POST', rawToken, {
+        title: 'Use Inter typography across entire file',
+        links: [],
+      }),
+      { params: Promise.resolve({ id: createdA.id }) },
+    );
+    expect(wholeFileDecRes.status).toBe(201);
+
+    // scope=frame&nodeId=100:1 returns only the frame-linked decision.
+    const byFrameRes = await decisionsListGet(
+      authReq(
+        `http://localhost/api/v1/projects/${createdA.id}/decisions?scope=frame&nodeId=100:1`,
+        'GET',
+        rawToken,
+      ),
+      { params: Promise.resolve({ id: createdA.id }) },
+    );
+    expect(byFrameRes.status).toBe(200);
+    const byFrame = (await byFrameRes.json()) as {
+      items: Array<{ title: string }>;
+      totalCount: number;
+    };
+    expect(byFrame.totalCount).toBe(1);
+    expect(byFrame.items[0]?.title).toBe('Shipping sheet placement');
+
+    // scope=frame with no nodeId returns 0 safely.
+    const emptyFrameRes = await decisionsListGet(
+      authReq(
+        `http://localhost/api/v1/projects/${createdA.id}/decisions?scope=frame`,
+        'GET',
+        rawToken,
+      ),
+      { params: Promise.resolve({ id: createdA.id }) },
+    );
+    expect(emptyFrameRes.status).toBe(200);
+    expect(((await emptyFrameRes.json()) as { totalCount: number }).totalCount).toBe(0);
+
+    // scope=file returns only the whole-file (unlinked) decision.
+    const wholeFileListRes = await decisionsListGet(
+      authReq(
+        `http://localhost/api/v1/projects/${createdA.id}/decisions?scope=file`,
+        'GET',
+        rawToken,
+      ),
+      { params: Promise.resolve({ id: createdA.id }) },
+    );
+    expect(wholeFileListRes.status).toBe(200);
+    const wholeFileList = (await wholeFileListRes.json()) as {
+      items: Array<{ title: string }>;
+      totalCount: number;
+    };
+    expect(wholeFileList.totalCount).toBe(1);
+    expect(wholeFileList.items[0]?.title).toBe('Use Inter typography across entire file');
+  });
 });

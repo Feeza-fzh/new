@@ -1,31 +1,33 @@
-// projects.ts – project API wrappers inside apps/plugin/src/ui/api (A-01).
+// projects.ts – internal file-workspace API wrappers inside apps/plugin/src/ui/api (A-01).
+// Maps the currently open Figma file 1-to-1 to a backend workspace container without user-facing project setup.
 
-import type { ProjectCreate, ProjectSummary, ProjectUpdate } from '@ddl/shared';
-import { apiDelete, apiGet, apiPatch, apiPost, type ApiResult } from './client.js';
+import type { ProjectSummary } from '@ddl/shared';
+import { apiGet, apiPost, type ApiResult } from './client.js';
 
-export function listProjects(token: string): Promise<ApiResult<{ items: ProjectSummary[] }>> {
-  return apiGet<{ items: ProjectSummary[] }>('/api/v1/projects', token);
+export function findFileWorkspace(
+  fileKey: string,
+  token: string,
+): Promise<ApiResult<{ items: ProjectSummary[] }>> {
+  return apiGet<{ items: ProjectSummary[] }>(
+    `/api/v1/projects?fileKey=${encodeURIComponent(fileKey)}`,
+    token,
+  );
 }
 
-export function getProject(projectId: string, token: string): Promise<ApiResult<ProjectSummary>> {
-  return apiGet<ProjectSummary>(`/api/v1/projects/${projectId}`, token);
-}
-
-export function createProject(
-  input: ProjectCreate,
+export function ensureFileWorkspace(
+  options: { fileKey: string; fileName: string },
   token: string,
 ): Promise<ApiResult<ProjectSummary>> {
-  return apiPost<ProjectSummary>('/api/v1/projects', input, token);
-}
-
-export function updateProject(
-  projectId: string,
-  input: ProjectUpdate,
-  token: string,
-): Promise<ApiResult<ProjectSummary>> {
-  return apiPatch<ProjectSummary>(`/api/v1/projects/${projectId}`, input, token);
-}
-
-export function deleteProject(projectId: string, token: string): Promise<ApiResult<void>> {
-  return apiDelete<void>(`/api/v1/projects/${projectId}`, token);
+  const safeName = (options.fileName.trim() || 'Untitled Figma file').slice(0, 80);
+  const safeFileName = (options.fileName.trim() || 'Untitled Figma file').slice(0, 200);
+  return apiPost<ProjectSummary>(
+    '/api/v1/projects',
+    {
+      name: safeName,
+      type: 'OTHER',
+      figmaFileKey: options.fileKey,
+      figmaFileName: safeFileName,
+    },
+    token,
+  );
 }

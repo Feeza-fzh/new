@@ -69,9 +69,14 @@ export const DecisionUpdate = DecisionCreate.omit({ links: true })
   });
 export type DecisionUpdate = z.infer<typeof DecisionUpdate>;
 
+export const DecisionScope = z.enum(['all', 'frame', 'file']);
+export type DecisionScope = z.infer<typeof DecisionScope>;
+
 export const DecisionListQuery = z.object({
   q: z.string().trim().max(200).optional(),
   status: z.array(DecisionStatus).optional(),
+  scope: DecisionScope.default('all'),
+  nodeId: z.string().trim().min(1).max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   order: z.enum(['asc', 'desc']).default('desc'),

@@ -539,8 +539,7 @@ body,
 .plugin-btn-link-danger:focus-visible,
 .plugin-item-title-btn:focus-visible,
 .plugin-chip:focus-visible,
-.plugin-view-toggle-btn:focus-visible,
-.plugin-new-project-grid-btn:focus-visible {
+.plugin-scope-tab:focus-visible {
   outline: 2px solid var(--color-roles-primary);
   outline-offset: 2px;
 }
@@ -820,106 +819,117 @@ body,
   overflow-wrap: anywhere;
 }
 
-/* ---- Projects list & grid ---- */
+/* ---- File header identity, live selection context, scope tabs & frame pills ---- */
 
-.plugin-view-toggle {
-  display: inline-flex;
+.plugin-file-identity {
+  display: flex;
   align-items: center;
-  height: 28px;
-  border: 1px solid var(--figma-color-border, var(--color-roles-outline-variant));
-  border-radius: var(--plugin-radius-radius-medium);
-  overflow: hidden;
-  background-color: var(--figma-color-bg, var(--color-roles-surface));
+  gap: var(--spacing-system-extra-small-spacing);
+  min-width: 0;
+  flex: 1;
 }
 
-.plugin-view-toggle-btn {
+.plugin-file-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  width: 28px;
-  padding: var(--spacing-system-no-spacing);
-  border: none;
-  background: transparent;
   color: var(--figma-color-text-secondary, var(--color-roles-on-surface-variant));
+  flex-shrink: 0;
+}
+
+.plugin-context-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-system-extra-small-spacing);
+}
+
+.plugin-selection-readout {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-system-extra-small-spacing);
+  min-width: 0;
+  color: var(--figma-color-text, var(--color-roles-on-surface));
+  font-size: var(--plugin-typography-font-size-caption);
+}
+
+.plugin-selection-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--plugin-typography-font-weight-strong);
+}
+
+.plugin-scope-tabs,
+.plugin-target-toggle {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--figma-color-border, var(--primitives-neutral-color-group-neutral-90));
+  border-radius: var(--plugin-radius-radius-medium);
+  background-color: var(--figma-color-bg, var(--color-roles-surface));
+}
+
+.plugin-target-toggle {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.plugin-scope-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  padding: 2px var(--spacing-system-extra-small-spacing);
+  border: none;
+  border-radius: var(--plugin-radius-radius-small);
+  background-color: transparent;
+  color: var(--figma-color-text-secondary, var(--color-roles-on-surface-variant));
+  font-family: var(--plugin-typography-font-family-ui);
+  font-size: var(--plugin-typography-font-size-caption);
+  font-weight: var(--plugin-typography-font-weight-regular);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   cursor: pointer;
   transition:
     background-color 120ms ease,
     color 120ms ease;
 }
 
-.plugin-view-toggle-btn:hover:not(.plugin-view-toggle-btn-active) {
+.plugin-scope-tab:hover:not(.plugin-scope-tab-active) {
   background-color: var(--figma-color-bg-hover, var(--color-roles-surface-container-low));
   color: var(--figma-color-text, var(--color-roles-on-surface));
 }
 
-.plugin-view-toggle-btn-active {
+.plugin-scope-tab-active {
   background-color: var(--color-roles-primary-container);
   color: var(--color-roles-on-primary-container);
-}
-
-.plugin-projects-list {
-  display: flex;
-  flex-direction: column;
-}
-
-.plugin-projects-list-footer {
-  padding: var(--spacing-system-medium-spacing);
-}
-
-.plugin-projects-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--spacing-system-medium-spacing);
-  padding: var(--spacing-system-medium-spacing);
-  align-items: stretch;
-}
-
-@media (max-width: 380px) {
-  .plugin-projects-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-.plugin-projects-grid .plugin-card .plugin-item-actions {
-  margin-top: auto;
-  padding-top: var(--spacing-system-extra-small-spacing);
-}
-
-.plugin-projects-empty-list,
-.plugin-projects-empty-grid {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-system-medium-spacing);
-  padding: var(--spacing-system-extra-large-spacing);
-  text-align: center;
-}
-
-.plugin-new-project-grid-btn {
-  min-height: 96px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-system-base-spacing);
-  border: 1px dashed var(--color-roles-outline-variant);
-  border-radius: var(--plugin-radius-radius-large);
-  background-color: transparent;
-  color: var(--color-roles-primary);
-  font-family: var(--plugin-typography-font-family-ui);
-  font-size: var(--plugin-typography-font-size-body);
   font-weight: var(--plugin-typography-font-weight-strong);
-  cursor: pointer;
-  transition:
-    background-color 120ms ease,
-    border-color 120ms ease;
 }
 
-.plugin-new-project-grid-btn:hover {
-  border-color: var(--color-roles-primary);
-  background-color: var(--color-roles-primary-container);
+.plugin-frame-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--spacing-system-extra-small-spacing);
+  max-width: 100%;
+  padding: 2px var(--spacing-system-small-spacing);
+  border-radius: var(--plugin-radius-radius-medium);
+  background-color: var(--figma-color-bg-secondary, var(--color-roles-surface-container-low));
+  border: 1px solid var(--figma-color-border, var(--primitives-neutral-color-group-neutral-90));
+  color: var(--figma-color-text-secondary, var(--color-roles-on-surface-variant));
+  font-size: var(--plugin-typography-font-size-caption);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-frame-pill-muted {
+  background-color: transparent;
+}
+
+.plugin-list-footer {
+  padding: var(--spacing-system-medium-spacing);
 }
 
 /* ---- Brand mark, empty states, spinner ---- */

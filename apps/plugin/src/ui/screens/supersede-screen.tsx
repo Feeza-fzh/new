@@ -1,27 +1,20 @@
-// supersede-screen.tsx – mark a decision Superseded with an optional replacement (STA-2, STA-3, N-24, N-25).
+// supersede-screen.tsx – mark a decision Superseded with an optional replacement from this Figma file (STA-2, STA-3, N-24, N-25).
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { SupersedeInput } from '@ddl/shared';
 import { useRouter } from '../App.js';
-import { apiGet, apiPost, formatApiError } from '../api/client.js';
-import type {
-  DecisionDetailItem,
-  DecisionListResponse,
-  DecisionSummaryItem,
-} from '../api/decision-types.js';
+import { formatApiError } from '../api/client.js';
+import type { DecisionSummaryItem } from '../api/decision-types.js';
+import { listDecisions, supersedeDecision } from '../api/decisions.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Spinner } from '../components/spinner.js';
 import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
+import { useFigmaFile } from '../hooks/use-figma-file.js';
 
-export function SupersedeScreen({
-  projectId,
-  decisionId,
-}: {
-  projectId: string;
-  decisionId: string;
-}) {
+export function SupersedeScreen({ decisionId }: { decisionId: string }) {
   const { token } = useAuth();
+  const { workspaceId, workspaceReady } = useFigmaFile();
   const { navigate } = useRouter();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -32,23 +25,25 @@ export function SupersedeScreen({
   const [error, setError] = useState<string | null>(null);
 
   const loadCandidates = useCallback(async () => {
-    if (token === null) {
+    if (token === null || !workspaceReady) {
+      return;
+    }
+    if (workspaceId === null) {
+      setCandidates([]);
+      setLoading(false);
       return;
     }
     setLoading(true);
     setLoadError(null);
-    const res = await apiGet<DecisionListResponse>(
-      `/api/v1/projects/${projectId}/decisions?limit=50`,
-      token,
-    );
+    const res = await listDecisions(workspaceId, 'limit=50', token);
     setLoading(false);
     if (!res.ok) {
       setLoadError(formatApiError(res));
       return;
     }
-    // STA-3, N-25: same project only, never the decision itself.
+    // STA-3, N-25: same Figma file only, never the decision itself.
     setCandidates(res.data.items.filter((d) => d.id !== decisionId));
-  }, [token, projectId, decisionId]);
+  }, [token, workspaceId, workspaceReady, decisionId]);
 
   useEffect(() => {
     void loadCandidates();
@@ -76,11 +71,7 @@ export function SupersedeScreen({
     }
 
     setSubmitting(true);
-    const res = await apiPost<DecisionDetailItem>(
-      `/api/v1/decisions/${decisionId}/supersede`,
-      parsed.data,
-      token,
-    );
+    const res = await supersedeDecision(decisionId, parsed.data, token);
     setSubmitting(false);
 
     if (!res.ok) {
@@ -88,7 +79,7 @@ export function SupersedeScreen({
       return;
     }
 
-    navigate({ name: 'decision-detail', projectId, decisionId });
+    navigate({ name: 'decision-detail', decisionId });
   };
 
   if (loading) {
@@ -110,7 +101,7 @@ export function SupersedeScreen({
             <button
               type="button"
               className="plugin-btn-secondary"
-              onClick={() => navigate({ name: 'decision-detail', projectId, decisionId })}
+              onClick={() => navigate({ name: 'decision-detail', decisionId })}
             >
               Back
             </button>
@@ -134,7 +125,7 @@ export function SupersedeScreen({
           <button
             type="button"
             className="plugin-btn-ghost plugin-back-btn"
-            onClick={() => navigate({ name: 'decision-detail', projectId, decisionId })}
+            onClick={() => navigate({ name: 'decision-detail', decisionId })}
           >
             <ChevronLeftIcon />
             Back
@@ -186,7 +177,7 @@ export function SupersedeScreen({
           type="button"
           className="plugin-btn-secondary"
           disabled={submitting}
-          onClick={() => navigate({ name: 'decision-detail', projectId, decisionId })}
+          onClick={() => navigate({ name: 'decision-detail', decisionId })}
         >
           Cancel
         </button>

@@ -1,7 +1,6 @@
 // decision-detail-screen.tsx – view decision fields, Figma links, revisions, and delete (DET-1, STA-3,4, EDT-2, N-28, N-40).
 
 import { useCallback, useEffect, useState } from 'react';
-import type { ProjectSummary } from '@ddl/shared';
 import { useRouter } from '../App.js';
 import { formatApiError } from '../api/client.js';
 import type { DecisionDetailItem, SelectionNodeItem } from '../api/decision-types.js';
@@ -12,7 +11,6 @@ import {
   relinkFigmaLink,
   removeFigmaLink,
 } from '../api/decisions.js';
-import { getProject } from '../api/projects.js';
 import { DecisionDetailBody } from '../components/decision-detail-body.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FigmaLinksSection } from '../components/figma-links-section.js';
@@ -20,25 +18,17 @@ import { RevisionHistorySection } from '../components/revision-history-section.j
 import { Spinner } from '../components/spinner.js';
 import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
+import { useFigmaFile } from '../hooks/use-figma-file.js';
 import { usePluginMessage } from '../hooks/use-plugin-message.js';
-import { sendToMain } from '../plugin-bridge.js';
 
-export function DecisionDetailScreen({
-  projectId,
-  decisionId,
-}: {
-  projectId: string;
-  decisionId: string;
-}) {
+export function DecisionDetailScreen({ decisionId }: { decisionId: string }) {
   const { token } = useAuth();
+  const { fileKey, selectedNodes } = useFigmaFile();
   const { navigate } = useRouter();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [decision, setDecision] = useState<DecisionDetailItem | null>(null);
-  const [project, setProject] = useState<ProjectSummary | null>(null);
-  const [currentFileKey, setCurrentFileKey] = useState<string | null>(null);
-  const [selectedNodes, setSelectedNodes] = useState<SelectionNodeItem[]>([]);
   const [pendingNavLinkId, setPendingNavLinkId] = useState<string | null>(null);
   const [missingLinkIds, setMissingLinkIds] = useState<Record<string, boolean>>({});
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -48,33 +38,19 @@ export function DecisionDetailScreen({
     if (token === null) return;
     setLoading(true);
     setError(null);
-    const [decRes, projRes] = await Promise.all([
-      getDecision(decisionId, token),
-      getProject(projectId, token),
-    ]);
+    const decRes = await getDecision(decisionId, token);
     setLoading(false);
     if (!decRes.ok) {
       setError(decRes.code === 'NOT_FOUND' ? 'Decision no longer exists.' : formatApiError(decRes));
       return;
     }
     setDecision(decRes.data);
-    if (projRes.ok) setProject(projRes.data);
-  }, [token, decisionId, projectId]);
+  }, [token, decisionId]);
 
   useEffect(() => {
-    sendToMain({ type: 'file:info' });
-    sendToMain({ type: 'selection:subscribe' });
     void loadDetail();
   }, [loadDetail]);
 
-  usePluginMessage(
-    'file:info',
-    useCallback((msg) => setCurrentFileKey(msg.fileKey), []),
-  );
-  usePluginMessage(
-    'selection:changed',
-    useCallback((msg) => setSelectedNodes(msg.nodes), []),
-  );
   usePluginMessage(
     'navigate:result',
     useCallback(
@@ -88,20 +64,14 @@ export function DecisionDetailScreen({
     ),
   );
 
-  const isDifferentFile =
-    currentFileKey !== null &&
-    project !== null &&
-    project.figmaFileKey !== null &&
-    project.figmaFileKey !== currentFileKey;
-
   const handleAddLinks = async (nodes: SelectionNodeItem[]) => {
-    if (token === null || !currentFileKey || busy) return;
+    if (token === null || !fileKey || busy) return;
     setActionError(null);
     setBusy(true);
     const res = await addDecisionLinks(
       decisionId,
       nodes.map((n) => ({
-        fileKey: currentFileKey,
+        fileKey,
         pageId: n.pageId,
         nodeId: n.nodeId,
         nodeName: n.nodeName.slice(0, 200),
@@ -116,13 +86,13 @@ export function DecisionDetailScreen({
 
   const handleRelinkLink = async (linkId: string) => {
     const first = selectedNodes[0];
-    if (token === null || !currentFileKey || !first || busy) return;
+    if (token === null || !fileKey || !first || busy) return;
     setActionError(null);
     setBusy(true);
     const res = await relinkFigmaLink(
       linkId,
       {
-        fileKey: currentFileKey,
+        fileKey,
         pageId: first.pageId,
         nodeId: first.nodeId,
         nodeName: first.nodeName.slice(0, 200),
@@ -153,7 +123,7 @@ export function DecisionDetailScreen({
     setBusy(false);
     setConfirmDelete(false);
     if (!res.ok) return setActionError(formatApiError(res));
-    navigate({ name: 'decision-list', projectId });
+    navigate({ name: 'decision-list' });
   };
 
   if (loading) {
@@ -175,7 +145,7 @@ export function DecisionDetailScreen({
             <button
               type="button"
               className="plugin-btn-secondary"
-              onClick={() => navigate({ name: 'decision-list', projectId })}
+              onClick={() => navigate({ name: 'decision-list' })}
             >
               Back to log
             </button>
@@ -195,7 +165,7 @@ export function DecisionDetailScreen({
           <button
             type="button"
             className="plugin-btn-ghost plugin-back-btn"
-            onClick={() => navigate({ name: 'decision-list', projectId })}
+            onClick={() => navigate({ name: 'decision-list' })}
           >
             <ChevronLeftIcon />
             Back
@@ -205,14 +175,14 @@ export function DecisionDetailScreen({
           <button
             type="button"
             className="plugin-btn-secondary plugin-btn-sm"
-            onClick={() => navigate({ name: 'decision-edit', projectId, decisionId })}
+            onClick={() => navigate({ name: 'decision-edit', decisionId })}
           >
             Edit
           </button>
           <button
             type="button"
             className="plugin-btn-secondary plugin-btn-sm"
-            onClick={() => navigate({ name: 'decision-supersede', projectId, decisionId })}
+            onClick={() => navigate({ name: 'decision-supersede', decisionId })}
           >
             Supersede
           </button>
@@ -231,13 +201,12 @@ export function DecisionDetailScreen({
 
         <DecisionDetailBody
           decision={decision}
-          onOpenDecision={(id) => navigate({ name: 'decision-detail', projectId, decisionId: id })}
+          onOpenDecision={(id) => navigate({ name: 'decision-detail', decisionId: id })}
         />
 
         <FigmaLinksSection
           links={decision.links}
           selectedNodes={selectedNodes}
-          isDifferentFile={isDifferentFile}
           busy={busy}
           missingLinkIds={missingLinkIds}
           onNavigateLink={(link) => setPendingNavLinkId(link.id)}

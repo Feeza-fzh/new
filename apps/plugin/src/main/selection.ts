@@ -12,6 +12,8 @@ export type SelectionNodeInfo = {
 };
 
 let activeSelectionListener: (() => void) | null = null;
+let activePageListener: (() => void) | null = null;
+let activeActivityCallback: (() => void) | null = null;
 
 /** Walk up parent pointers until reaching the owning PageNode (PRD 7.2). */
 export function getPageForNode(node: BaseNode): PageNode | null {
@@ -44,8 +46,14 @@ export function readCurrentSelection(): SelectionNodeInfo[] {
   return nodes;
 }
 
-/** Register a single selectionchange listener that validates and forwards snapshots to the UI. */
-export function subscribeToSelectionChanges(post: (msg: MainToUi) => void): void {
+/** Register listeners for selectionchange and currentpagechange (zero polling). */
+export function subscribeToSelectionChanges(
+  post: (msg: MainToUi) => void,
+  onActivity?: () => void,
+): void {
+  if (onActivity) {
+    activeActivityCallback = onActivity;
+  }
   if (activeSelectionListener !== null) {
     return;
   }
@@ -55,14 +63,29 @@ export function subscribeToSelectionChanges(post: (msg: MainToUi) => void): void
       nodes: readCurrentSelection(),
     });
     post(payload);
+    activeActivityCallback?.();
+  };
+  activePageListener = () => {
+    const payload = MainToUiMessage.parse({
+      type: 'selection:changed',
+      nodes: readCurrentSelection(),
+    });
+    post(payload);
+    activeActivityCallback?.();
   };
   figma.on('selectionchange', activeSelectionListener);
+  figma.on('currentpagechange', activePageListener);
 }
 
-/** Remove any active listener (used for test cleanup). */
+/** Remove any active listeners (used for test cleanup). */
 export function resetSelectionSubscription(): void {
   if (activeSelectionListener !== null && typeof figma.off === 'function') {
     figma.off('selectionchange', activeSelectionListener);
   }
+  if (activePageListener !== null && typeof figma.off === 'function') {
+    figma.off('currentpagechange', activePageListener);
+  }
   activeSelectionListener = null;
+  activePageListener = null;
+  activeActivityCallback = null;
 }

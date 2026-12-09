@@ -52,7 +52,13 @@ function jsonRes(body: unknown, status = 200, headers: Record<string, string> = 
   });
 }
 
-describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1..5, UI-1, N-15, N-16, N-40, T-08)', () => {
+function buttonByText(container: HTMLElement, text: string): HTMLButtonElement | undefined {
+  return Array.from(container.querySelectorAll('button')).find(
+    (b) => b.textContent?.trim() === text,
+  );
+}
+
+describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, AUTH-3, BIL-1, FIG-6, UI-1, N-15, N-16, T-08)', () => {
   let cleanups: Array<() => Promise<void>> = [];
 
   beforeEach(() => {
@@ -153,7 +159,7 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
     expect(onUnauth).toHaveBeenCalledTimes(1);
   });
 
-  it('AUTH-2, N-16: SignInScreen shows Log in button, opens web auth page on click, polls >= 2s, and signs in on approval', async () => {
+  it('AUTH-2, N-16: SignInScreen opens web auth page, polls >= 2s, and lands directly on the open Figma file log', async () => {
     vi.useFakeTimers();
     let pollCount = 0;
 
@@ -190,7 +196,7 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
             },
           });
         }
-        if (u.endsWith('/api/v1/projects')) {
+        if (u.includes('/api/v1/projects?fileKey=')) {
           return jsonRes({ items: [] });
         }
         return jsonRes({}, 404);
@@ -200,14 +206,16 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
     const mounted = await renderNode(<App />);
     cleanups.push(mounted.unmount);
 
-    // Main thread replies that no user is signed in yet.
     await act(async () => {
       dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: null });
+      dispatchMainMessage({
+        type: 'file:info',
+        fileKey: 'file-checkout',
+        fileName: 'Checkout v4',
+      });
     });
 
-    const loginBtn = Array.from(mounted.container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Log in'),
-    );
+    const loginBtn = buttonByText(mounted.container, 'Log in');
     expect(loginBtn).toBeTruthy();
     await act(async () => {
       loginBtn?.click();
@@ -223,9 +231,6 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
       '*',
     );
     expect(mounted.container.textContent).toContain('Waiting for browser sign-in...');
-    expect(mounted.container.textContent).not.toContain('Complete sign-in in your browser');
-    expect(mounted.container.textContent).not.toContain('Open login page again');
-    expect(mounted.container.textContent).not.toContain('Start over');
     expect(mounted.container.textContent).not.toContain('ABCD2345');
 
     // At 1500ms, no poll must have fired yet (N-16: >= 2s).
@@ -234,46 +239,31 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
     });
     expect(pollCount).toBe(0);
 
-    // At 2000ms -> PENDING; at 4000ms -> APPROVED.
+    // At 2000ms -> PENDING; at 4000ms -> APPROVED -> lands directly on open file's decision log (no project setup!).
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2500);
     });
     expect(pollCount).toBe(2);
-    expect(mounted.container.textContent).toContain('+ New Project');
-    expect(mounted.container.textContent).not.toContain('Create your first project');
-    expect(mounted.container.querySelector('.plugin-projects-empty-list')).not.toBeNull();
-    const gridToggle = mounted.container.querySelector(
-      '[aria-label="Grid view"]',
-    ) as HTMLButtonElement | null;
-    expect(gridToggle).not.toBeNull();
-    await act(async () => {
-      gridToggle?.click();
-    });
-    expect(mounted.container.querySelector('.plugin-projects-empty-grid')).not.toBeNull();
+    expect(mounted.container.textContent).toContain('Checkout v4');
+    expect(mounted.container.textContent).toContain('Record your first decision');
+    expect(mounted.container.textContent).not.toContain('+ New Project');
+    expect(mounted.container.querySelector('header input')).toBeNull();
   });
 
-  it('PRJ-1..PRJ-5, BIL-1, N-40, N-15, UI-1: project list, different-file badge, relink, typed delete, and PLAN_LIMIT', async () => {
-    const projects = [
-      {
-        id: 'proj-1',
-        name: 'Checkout',
-        description: null,
-        type: 'WEB_APP',
-        figmaFileKey: 'other-file-key',
-        figmaFileName: 'Old File',
-        decisionCount: 3,
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-      },
-    ];
+  it('FIG-6, BIL-1, N-15, UI-1: read-only file name refreshes on Figma rename, scope filtering works, lazy workspace handles PLAN_LIMIT, resize & sign out work', async () => {
+    let projectLookupCalls = 0;
+    const seenUrls: string[] = [];
 
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
         const u = String(url);
         const method = init?.method ?? 'GET';
-        if (u.endsWith('/api/v1/projects') && method === 'GET') {
-          return jsonRes({ items: projects });
+        seenUrls.push(`${method} ${u}`);
+
+        if (u.includes('/api/v1/projects?fileKey=') && method === 'GET') {
+          projectLookupCalls += 1;
+          return jsonRes({ items: [] });
         }
         if (u.endsWith('/api/v1/projects') && method === 'POST') {
           return jsonRes(
@@ -286,16 +276,6 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
             402,
           );
         }
-        if (u.endsWith('/api/v1/projects/proj-1') && method === 'GET') {
-          return jsonRes(projects[0]);
-        }
-        if (u.endsWith('/api/v1/projects/proj-1') && method === 'PATCH') {
-          return jsonRes({ ...projects[0], figmaFileKey: 'open-file-key' });
-        }
-        if (u.endsWith('/api/v1/projects/proj-1') && method === 'DELETE') {
-          projects.splice(0, 1);
-          return new Response(null, { status: 204 });
-        }
         if (u.endsWith('/api/v1/auth/logout')) {
           return jsonRes({ ok: true });
         }
@@ -306,7 +286,6 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
     const mounted = await renderNode(<App />);
     cleanups.push(mounted.unmount);
 
-    // Bootstrap signed-in session step by step so ProjectListScreen mounts before file:info arrives.
     await act(async () => {
       dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: 'user-1' });
     });
@@ -317,52 +296,59 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
       dispatchMainMessage({
         type: 'file:info',
         fileKey: 'open-file-key',
-        fileName: 'Current File',
+        fileName: 'Design Foundations',
       });
     });
 
-    // PRJ-2: Different file banner + Relink shown.
-    expect(mounted.container.textContent).toContain('Checkout');
-    expect(mounted.container.textContent).toContain('Different file');
-    expect(mounted.container.textContent).toContain('Relink');
+    // Read-only file name displayed in header with no editable input or rename button.
+    const heading = mounted.container.querySelector('header h1');
+    expect(heading?.textContent).toBe('Design Foundations');
+    expect(mounted.container.querySelector('header input')).toBeNull();
+    expect(buttonByText(mounted.container, 'Rename')).toBeUndefined();
+    expect(projectLookupCalls).toBe(1);
 
-    // PRJ-5: Relink flow updates figmaFileKey to current open file.
-    const relinkBtn = Array.from(mounted.container.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Relink',
-    );
-    await act(async () => {
-      relinkBtn?.click();
-    });
+    // Renaming the document in Figma updates the displayed name immediately without re-querying backend.
     await act(async () => {
       dispatchMainMessage({
         type: 'file:info',
         fileKey: 'open-file-key',
-        fileName: 'Current File',
+        fileName: 'Design Foundations v2',
       });
     });
-    expect(mounted.container.textContent).toContain('Relink project');
-    const confirmRelinkBtn = Array.from(mounted.container.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Confirm relink',
-    );
+    expect(mounted.container.querySelector('header h1')?.textContent).toBe('Design Foundations v2');
+    expect(projectLookupCalls).toBe(1);
+
+    // Window focus requests fresh file:info from main thread (zero polling).
     await act(async () => {
-      const first = projects[0];
-      if (first) {
-        projects[0] = { ...first, figmaFileKey: 'open-file-key', figmaFileName: 'Current File' };
-      }
-      confirmRelinkBtn?.click();
+      window.dispatchEvent(new Event('focus'));
     });
+    expect(window.parent.postMessage).toHaveBeenCalledWith(
+      { pluginMessage: { type: 'file:info' } },
+      '*',
+    );
+
+    // Live frame selection updates readout and Selected frame scope empty state.
     await act(async () => {
       dispatchMainMessage({
-        type: 'file:info',
-        fileKey: 'open-file-key',
-        fileName: 'Current File',
+        type: 'selection:changed',
+        nodes: [
+          {
+            nodeId: '42:1',
+            nodeName: 'Hero Banner',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Home',
+          },
+        ],
       });
     });
-    expect(mounted.container.textContent).not.toContain('Different file');
+    expect(mounted.container.textContent).toContain('Hero Banner');
+    await act(async () => {
+      buttonByText(mounted.container, 'Selected frame')?.click();
+    });
+    expect(mounted.container.textContent).toContain('No decisions linked to Hero Banner yet.');
 
-    // UI-1: no printed width buttons; manual drag resize handle adjusts width within 320..560px.
-    expect(mounted.container.textContent).not.toContain('Width:');
-    expect(mounted.container.textContent).not.toContain('320px');
+    // UI-1: manual drag resize handle clamps width within 320..560px.
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });
     const resizeHandle = mounted.container.querySelector(
       '[aria-label="Resize plugin width"]',
@@ -398,89 +384,38 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
       '*',
     );
 
-    // Header has no "New project" button; Sign out is a styled button; List/Grid toggle switches layout.
-    const headerButtons = Array.from(mounted.container.querySelectorAll('header button'));
-    expect(headerButtons.some((b) => b.textContent === 'New project')).toBe(false);
-    const headerSignOut = headerButtons.find((b) => b.textContent === 'Sign out');
-    expect(headerSignOut?.className).toContain('plugin-btn-secondary');
-    expect(mounted.container.querySelector('.plugin-projects-list')).not.toBeNull();
-    const gridViewBtn = mounted.container.querySelector(
-      '[aria-label="Grid view"]',
-    ) as HTMLButtonElement | null;
+    // BIL-1: Saving first decision lazily creates file workspace and surfaces plain PLAN_LIMIT (402).
     await act(async () => {
-      gridViewBtn?.click();
+      buttonByText(mounted.container, 'New decision')?.click();
     });
-    expect(mounted.container.querySelector('.plugin-projects-grid')).not.toBeNull();
-
-    // PRJ-1, PRJ-4, BIL-1: Create form validates empty name and shows plain PLAN_LIMIT without upgrade link.
-    const newBtn = Array.from(mounted.container.querySelectorAll('button')).find(
-      (b) => b.textContent === '+ New Project',
-    );
     await act(async () => {
-      newBtn?.click();
+      dispatchMainMessage({
+        type: 'storage:value',
+        key: 'draft:user-1:open-file-key',
+        value: null,
+      });
     });
+    // Selected frame is auto-prepopulated in create form.
+    expect(mounted.container.textContent).toContain('Hero Banner (FRAME)');
 
-    const saveBtn = () =>
-      Array.from(mounted.container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('Save project'),
-      );
-    await act(async () => {
-      saveBtn()?.click();
-    });
-    expect(mounted.container.textContent).toContain('Project name is required');
-
-    const nameInput = mounted.container.querySelector('#project-name') as HTMLInputElement;
+    const titleInput = mounted.container.querySelector('#decision-title') as HTMLInputElement;
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(nameInput, 'Third Project');
-      nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+      setter?.call(titleInput, 'Decision in 3rd Figma file');
+      titleInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await act(async () => {
-      saveBtn()?.click();
+      buttonByText(mounted.container, 'Save decision')?.click();
     });
     expect(mounted.container.textContent).toContain('Free plan project limit reached');
     expect(mounted.container.textContent?.toLowerCase()).not.toContain('upgrade');
 
-    // Cancel back to list and test N-40 typed delete confirmation.
-    const cancelBtn = Array.from(mounted.container.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Cancel',
-    );
+    // Back to log and sign out (N-15, AUTH-3).
     await act(async () => {
-      cancelBtn?.click();
+      buttonByText(mounted.container, 'Cancel')?.click();
     });
-
-    const deleteTrigger = Array.from(mounted.container.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Delete',
-    );
-    await act(async () => {
-      deleteTrigger?.click();
-    });
-
-    const confirmBtn = () =>
-      Array.from(mounted.container.querySelectorAll('[role="dialog"] button')).find(
-        (b) => b.textContent === 'Delete',
-      ) as HTMLButtonElement | undefined;
-    expect(confirmBtn()?.disabled).toBe(true);
-
-    const confirmInput = mounted.container.querySelector(
-      '[aria-label="Confirm project name"]',
-    ) as HTMLInputElement;
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-      setter?.call(confirmInput, 'Checkout');
-      confirmInput.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    expect(confirmBtn()?.disabled).toBe(false);
-
-    await act(async () => {
-      confirmBtn()?.click();
-    });
-    expect(mounted.container.textContent).toContain('+ New Project');
-
-    // N-15, AUTH-3: Sign out clears token storage.
-    const signOutBtn = Array.from(mounted.container.querySelectorAll('button')).find(
-      (b) => b.textContent === 'Sign out',
-    );
+    const signOutBtn = buttonByText(mounted.container, 'Sign out');
+    expect(signOutBtn?.className).toContain('plugin-btn-secondary');
     await act(async () => {
       signOutBtn?.click();
     });
@@ -488,5 +423,6 @@ describe('plugin UI bridge, API client, and screens (A-01, AUTH-2, AUTH-3, PRJ-1
       { pluginMessage: { type: 'storage:set', key: 'token:user-1', value: null } },
       '*',
     );
+    expect(seenUrls.some((u) => u.endsWith('/api/v1/auth/logout'))).toBe(true);
   });
 });

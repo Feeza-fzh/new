@@ -1,6 +1,11 @@
 import { MainToUiMessage } from '@ddl/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { handleUiMessage, processUiMessage, registerMessageHandler } from '../src/main/messages.js';
+import {
+  handleUiMessage,
+  processUiMessage,
+  registerMessageHandler,
+  resetFileInfoState,
+} from '../src/main/messages.js';
 import { resetSelectionSubscription } from '../src/main/selection.js';
 
 type MockNode = {
@@ -28,9 +33,16 @@ function createMockFigma() {
     [button2.id, button2],
   ]);
 
+  const pluginData = new Map<string, string>();
   const mockFigma = {
     fileKey: 'file-key-123' as string | undefined,
-    root: { name: 'Checkout Redesign' },
+    root: {
+      name: 'Checkout Redesign',
+      getPluginData: vi.fn((key: string) => pluginData.get(key) ?? ''),
+      setPluginData: vi.fn((key: string, value: string) => {
+        pluginData.set(key, value);
+      }),
+    },
     currentPage: {
       id: pageA.id,
       name: pageA.name,
@@ -74,6 +86,7 @@ function createMockFigma() {
       }
     },
     storage,
+    pluginData,
     nodes: { pageA, pageB, frame1, group1, button2 },
   };
 
@@ -90,6 +103,7 @@ describe('main thread message handlers (A-01, A-02, L-04, N-15, N-20, N-28, T-08
 
   afterEach(() => {
     resetSelectionSubscription();
+    resetFileInfoState();
     vi.unstubAllGlobals();
   });
 
@@ -145,7 +159,7 @@ describe('main thread message handlers (A-01, A-02, L-04, N-15, N-20, N-28, T-08
     expect(secondPayload).toEqual({ type: 'selection:changed', nodes: [] });
   });
 
-  it('A5: file:info returns figma.fileKey when present, or stable UUID fallback when missing', async () => {
+  it('A5: file:info returns figma.fileKey when present, or stable per-document pluginData UUID fallback, and pushes live figma.root.name updates on activity', async () => {
     await processUiMessage({ type: 'file:info' });
     const withKey = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0]);
     expect(withKey).toEqual({
@@ -154,14 +168,35 @@ describe('main thread message handlers (A-01, A-02, L-04, N-15, N-20, N-28, T-08
       fileName: 'Checkout Redesign',
     });
 
+    // Subscribe to selection/page activity: unchanged document name sends no extra file:info.
+    await processUiMessage({ type: 'selection:subscribe' });
+    const countAfterSub = mockFigma.ui.postMessage.mock.calls.length;
+    mockFigma.emit('selectionchange');
+    expect(mockFigma.ui.postMessage.mock.calls.length).toBe(countAfterSub + 1); // selection:changed only
+
+    // Renaming figma.root.name emits an updated read-only file:info on the next canvas/page activity.
+    mockFigma.root.name = 'Checkout Redesign v2';
+    mockFigma.emit('currentpagechange');
+    await vi.waitFor(() => {
+      const payloads = mockFigma.ui.postMessage.mock.calls.map((c) => MainToUiMessage.parse(c[0]));
+      expect(payloads).toContainEqual({
+        type: 'file:info',
+        fileKey: 'file-key-123',
+        fileName: 'Checkout Redesign v2',
+      });
+    });
+
+    // When figma.fileKey is unavailable, fallback UUID is stored per-document in figma.root pluginData.
     mockFigma.fileKey = undefined;
+    mockFigma.ui.postMessage.mockClear();
     await processUiMessage({ type: 'file:info' });
-    const fallback1 = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[1]?.[0]);
+    const fallback1 = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0]);
     expect(fallback1.type).toBe('file:info');
     if (fallback1.type === 'file:info') {
       expect(fallback1.fileKey).toMatch(/^[0-9a-f-]{36}$/);
+      expect(mockFigma.pluginData.get('ddl:fileId')).toBe(fallback1.fileKey);
       await processUiMessage({ type: 'file:info' });
-      const fallback2 = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[2]?.[0]);
+      const fallback2 = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[1]?.[0]);
       expect(fallback2).toEqual(fallback1);
     }
   });

@@ -1,4 +1,4 @@
-// use-decision-draft.ts – 7-day unsaved draft persistence keyed by userId and projectId (DEC-3, N-15, A-02).
+// use-decision-draft.ts – 7-day unsaved draft persistence keyed by userId and Figma fileKey (DEC-3, N-15, A-02).
 
 import { useCallback, useEffect, useState } from 'react';
 import type { DecisionStatus, EvidenceLink, FigmaLinkInput } from '@ddl/shared';
@@ -24,21 +24,21 @@ export type DecisionDraftData = {
 
 type StoredDraft = DecisionDraftData & { savedAt: number };
 
-export function draftKey(userId: string, projectId: string): string {
-  return `draft:${userId}:${projectId}`;
+export function draftKey(userId: string, fileKey: string): string {
+  return `draft:${userId}:${fileKey}`;
 }
 
 export function useDecisionDraft(options: {
   enabled: boolean;
   userId: string | null;
-  projectId: string;
+  fileKey: string | null;
   onRestore: (draft: DecisionDraftData) => void;
 }) {
-  const { enabled, userId, projectId, onRestore } = options;
+  const { enabled, userId, fileKey, onRestore } = options;
   const [loaded, setLoaded] = useState(!enabled);
   const [restored, setRestored] = useState(false);
 
-  const key = userId ? draftKey(userId, projectId) : null;
+  const key = userId && fileKey ? draftKey(userId, fileKey) : null;
 
   useEffect(() => {
     if (!enabled || !key) {

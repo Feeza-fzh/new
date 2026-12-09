@@ -27,6 +27,11 @@ export const ProjectUpdate = ProjectCreate.partial().extend({
 });
 export type ProjectUpdate = z.infer<typeof ProjectUpdate>;
 
+export const ProjectListQuery = z.object({
+  fileKey: z.string().trim().min(1).max(200).optional(),
+});
+export type ProjectListQuery = z.infer<typeof ProjectListQuery>;
+
 export const ProjectSummary = z.object({
   id: z.string(),
   name: z.string(),

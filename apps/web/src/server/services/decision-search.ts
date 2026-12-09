@@ -92,6 +92,24 @@ export async function listDecisions(options: {
     conditions.push(Prisma.sql`"status" IN (${statusList})`);
   }
 
+  if (options.query.scope === 'file') {
+    conditions.push(
+      Prisma.sql`NOT EXISTS (SELECT 1 FROM "FigmaLink" fl WHERE fl."decisionId" = "Decision"."id")`,
+    );
+  } else if (options.query.scope === 'frame') {
+    if (options.query.nodeId) {
+      conditions.push(
+        Prisma.sql`EXISTS (SELECT 1 FROM "FigmaLink" fl WHERE fl."decisionId" = "Decision"."id" AND fl."nodeId" = ${options.query.nodeId})`,
+      );
+    } else {
+      conditions.push(Prisma.sql`FALSE`);
+    }
+  } else if (options.query.nodeId) {
+    conditions.push(
+      Prisma.sql`EXISTS (SELECT 1 FROM "FigmaLink" fl WHERE fl."decisionId" = "Decision"."id" AND fl."nodeId" = ${options.query.nodeId})`,
+    );
+  }
+
   if (options.query.from) {
     conditions.push(Prisma.sql`"decidedAt" >= ${options.query.from}`);
   }

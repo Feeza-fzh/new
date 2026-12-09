@@ -19,6 +19,8 @@ function parseListQuery(request: Request): DecisionListQuery {
   const parsed = DecisionListQuery.safeParse({
     q: url.searchParams.get('q') ?? undefined,
     status: rawStatuses.length > 0 ? rawStatuses : undefined,
+    scope: url.searchParams.get('scope') ?? undefined,
+    nodeId: url.searchParams.get('nodeId') ?? undefined,
     from: url.searchParams.get('from') ?? undefined,
     to: url.searchParams.get('to') ?? undefined,
     order: url.searchParams.get('order') ?? undefined,

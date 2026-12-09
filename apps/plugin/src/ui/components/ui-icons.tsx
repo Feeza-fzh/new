@@ -121,3 +121,24 @@ export function ExternalLinkIcon() {
     </svg>
   );
 }
+
+export function FileDocumentIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 14 14"
+      fill="none"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      <path
+        d="M3.5 1.75H8.25L11 4.5V11.75C11 12.03 10.78 12.25 10.5 12.25H3.5C3.22 12.25 3 12.03 3 11.75V2.25C3 1.97 3.22 1.75 3.5 1.75Z"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinejoin="round"
+      />
+      <path d="M8 1.75V4.75H11" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
+    </svg>
+  );
+}

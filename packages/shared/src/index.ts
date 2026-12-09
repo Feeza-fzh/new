@@ -22,11 +22,18 @@ export {
   SignupInput,
 } from './schemas/auth.js';
 
-export { ProjectCreate, ProjectSummary, ProjectType, ProjectUpdate } from './schemas/project.js';
+export {
+  ProjectCreate,
+  ProjectListQuery,
+  ProjectSummary,
+  ProjectType,
+  ProjectUpdate,
+} from './schemas/project.js';
 
 export {
   DecisionCreate,
   DecisionListQuery,
+  DecisionScope,
   DecisionStatus,
   DecisionUpdate,
   EvidenceLink,

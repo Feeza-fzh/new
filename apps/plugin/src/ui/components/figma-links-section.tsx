@@ -1,4 +1,4 @@
-// figma-links-section.tsx – render Figma references, navigate/relink/remove, and add new links (FIG-2..5,7, N-28, PRJ-2).
+// figma-links-section.tsx – render Figma frame/node references, navigate/relink/remove, and add new links (FIG-2..5,7, N-28).
 
 import { useState } from 'react';
 import type { FigmaLinkItem, SelectionNodeItem } from '../api/decision-types.js';
@@ -9,7 +9,6 @@ import { SelectionPicker } from './selection-picker.js';
 type Props = {
   links: FigmaLinkItem[];
   selectedNodes: SelectionNodeItem[];
-  isDifferentFile: boolean;
   busy: boolean;
   missingLinkIds: Record<string, boolean>;
   onNavigateLink: (link: FigmaLinkItem) => void;
@@ -21,7 +20,6 @@ type Props = {
 export function FigmaLinksSection({
   links,
   selectedNodes,
-  isDifferentFile,
   busy,
   missingLinkIds,
   onNavigateLink,
@@ -36,7 +34,12 @@ export function FigmaLinksSection({
       <hr className="plugin-divider" />
       <span className="plugin-section-heading">Figma references ({links.length})</span>
 
-      {links.length > 0 && (
+      {links.length === 0 ? (
+        <p className="plugin-caption">
+          Applies to the overall Figma file. Select a frame on the canvas below to link specific
+          frames.
+        </p>
+      ) : (
         <div className="plugin-link-list">
           {links.map((link) => {
             const matchedNode = selectedNodes.find((n) => n.pageId === link.pageId);
@@ -92,16 +95,14 @@ export function FigmaLinksSection({
                   </div>
                 ) : (
                   <div className="plugin-item-actions">
-                    {!isDifferentFile && (
-                      <button
-                        type="button"
-                        className="plugin-btn-ghost plugin-btn-sm"
-                        disabled={busy || selectedNodes.length === 0}
-                        onClick={() => setConfirmRelinkId(link.id)}
-                      >
-                        Relink
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="plugin-btn-ghost plugin-btn-sm"
+                      disabled={busy || selectedNodes.length === 0}
+                      onClick={() => setConfirmRelinkId(link.id)}
+                    >
+                      Relink
+                    </button>
                     <button
                       type="button"
                       className="plugin-btn-ghost-danger plugin-btn-sm"
@@ -119,7 +120,6 @@ export function FigmaLinksSection({
       )}
 
       <SelectionPicker
-        isDifferentFile={isDifferentFile}
         disabled={busy}
         actionLabel="Add selected nodes"
         onAttachSelection={onAddLinks}

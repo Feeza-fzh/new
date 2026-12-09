@@ -1,7 +1,9 @@
-// decision-filter-bar.tsx – compact search, status chips, date range, and sort controls (LOG-1..LOG-4, PRJ-2).
+// decision-filter-bar.tsx – live frame scope selector, search, status chips, date range, and sort (LOG-1..LOG-4, FIG-6).
 
 import type { FormEvent } from 'react';
-import type { DecisionStatus } from '@ddl/shared';
+import type { DecisionScope, DecisionStatus } from '@ddl/shared';
+import type { SelectionNodeItem } from '../api/decision-types.js';
+import { NodeTypeIcon } from './node-type-icon.js';
 import { SearchIcon, SortIcon } from './ui-icons.js';
 
 const ALL_STATUSES: Array<{ value: DecisionStatus; label: string }> = [
@@ -11,9 +13,16 @@ const ALL_STATUSES: Array<{ value: DecisionStatus; label: string }> = [
   { value: 'SUPERSEDED', label: 'Superseded' },
 ];
 
+const SCOPE_OPTIONS: Array<{ value: DecisionScope; label: string }> = [
+  { value: 'all', label: 'All' },
+  { value: 'frame', label: 'Selected frame' },
+  { value: 'file', label: 'Whole file' },
+];
+
 type Props = {
-  isDifferentFile: boolean;
-  onRelinkProject: () => void;
+  selectedNodes: SelectionNodeItem[];
+  scope: DecisionScope;
+  onScopeChange: (scope: DecisionScope) => void;
   searchInput: string;
   onSearchInputChange: (val: string) => void;
   onSearchSubmit: (e: FormEvent) => void;
@@ -31,20 +40,42 @@ type Props = {
 };
 
 export function DecisionFilterBar(props: Props) {
+  const primaryNode = props.selectedNodes[0] ?? null;
+  const extraCount = props.selectedNodes.length > 1 ? props.selectedNodes.length - 1 : 0;
+
   return (
-    <section className="plugin-toolbar" aria-label="Search and filters">
-      {props.isDifferentFile && (
-        <div className="plugin-row-between">
-          <span className="plugin-badge-warn">Different file</span>
-          <button
-            type="button"
-            className="plugin-btn-ghost plugin-btn-sm"
-            onClick={props.onRelinkProject}
-          >
-            Relink project
-          </button>
+    <section className="plugin-toolbar" aria-label="Scope, search, and filters">
+      <div className="plugin-context-bar">
+        <div className="plugin-selection-readout" aria-live="polite">
+          {primaryNode ? (
+            <>
+              <NodeTypeIcon nodeType={primaryNode.nodeType} />
+              <span className="plugin-selection-name" title={primaryNode.nodeName}>
+                {primaryNode.nodeName || primaryNode.nodeId}
+              </span>
+              {extraCount > 0 && <span className="plugin-caption">+{extraCount}</span>}
+            </>
+          ) : (
+            <span className="plugin-caption">No frame selected</span>
+          )}
         </div>
-      )}
+        <div className="plugin-scope-tabs" role="group" aria-label="Decision scope">
+          {SCOPE_OPTIONS.map((opt) => {
+            const active = props.scope === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                aria-pressed={active}
+                className={active ? 'plugin-scope-tab plugin-scope-tab-active' : 'plugin-scope-tab'}
+                onClick={() => props.onScopeChange(opt.value)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <form className="plugin-row" onSubmit={props.onSearchSubmit}>
         <div className="plugin-search-wrap">

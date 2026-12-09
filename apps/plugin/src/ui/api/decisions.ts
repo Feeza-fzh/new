@@ -2,6 +2,7 @@
 
 import type {
   DecisionCreate,
+  DecisionScope,
   DecisionStatus,
   DecisionUpdate,
   EvidenceLink,
@@ -15,6 +16,8 @@ import type { DecisionDetailItem, DecisionListResponse, FigmaLinkItem } from './
 export function buildDecisionQueryString(opts: {
   q?: string;
   statuses?: DecisionStatus[];
+  scope?: DecisionScope;
+  nodeId?: string;
   from?: string;
   to?: string;
   order?: 'asc' | 'desc';
@@ -26,6 +29,8 @@ export function buildDecisionQueryString(opts: {
   params.set('limit', String(opts.limit ?? 25));
   if (opts.q && opts.q.trim().length > 0) params.set('q', opts.q.trim());
   if (opts.statuses && opts.statuses.length > 0) params.set('status', opts.statuses.join(','));
+  if (opts.scope && opts.scope !== 'all') params.set('scope', opts.scope);
+  if (opts.nodeId) params.set('nodeId', opts.nodeId);
   if (opts.from) params.set('from', `${opts.from}T00:00:00.000Z`);
   if (opts.to) params.set('to', `${opts.to}T23:59:59.999Z`);
   if (opts.cursor) params.set('cursor', opts.cursor);

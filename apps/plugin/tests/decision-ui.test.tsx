@@ -63,7 +63,7 @@ function buttonByText(container: HTMLElement, text: string): HTMLButtonElement |
   );
 }
 
-describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede (T-08)', () => {
+describe('File-first decision log, frame/whole-file creation, drafts, detail, links, and supersede (T-08)', () => {
   let cleanups: Array<() => Promise<void>> = [];
 
   beforeEach(() => {
@@ -78,12 +78,12 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
     vi.restoreAllMocks();
   });
 
-  it('LOG-1..LOG-6, DEC-1, DEC-3, DEC-4, DET-1, STA-2, STA-4, EDT-1, EDT-2, N-24, N-28, N-40: end-to-end decision workflow', async () => {
-    const baseProject = {
-      id: 'proj-1',
-      name: 'Checkout',
+  it('LOG-1..LOG-6, DEC-1, DEC-3, DEC-4, DET-1, FIG-6, STA-2, STA-4, EDT-1, EDT-2, N-24, N-28, N-40: end-to-end decision workflow', async () => {
+    const fileWorkspace = {
+      id: 'ws-file-1',
+      name: 'Open File',
       description: null,
-      type: 'WEB_APP',
+      type: 'OTHER',
       figmaFileKey: 'open-file-key',
       figmaFileName: 'Open File',
       decisionCount: 0,
@@ -101,29 +101,40 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
         const method = init?.method ?? 'GET';
         seenUrls.push(`${method} ${u}`);
 
-        if (u.endsWith('/api/v1/projects') && method === 'GET') {
-          return jsonRes({ items: [baseProject] });
+        if (u.includes('/api/v1/projects?fileKey=') && method === 'GET') {
+          return jsonRes({ items: [fileWorkspace] });
         }
-        if (u.endsWith('/api/v1/projects/proj-1') && method === 'GET') {
-          return jsonRes(baseProject);
-        }
-        if (u.includes('/api/v1/projects/proj-1/decisions') && method === 'GET') {
+        if (u.includes('/api/v1/projects/ws-file-1/decisions') && method === 'GET') {
           const parsedUrl = new URL(u, 'http://localhost');
           const q = parsedUrl.searchParams.get('q');
-          const filtered = q
-            ? decisions.filter((d) => String(d['title']).toLowerCase().includes(q.toLowerCase()))
-            : decisions;
+          const scope = parsedUrl.searchParams.get('scope') ?? 'all';
+          const nodeId = parsedUrl.searchParams.get('nodeId');
+          let filtered = decisions.slice();
+          if (q) {
+            filtered = filtered.filter((d) =>
+              String(d['title']).toLowerCase().includes(q.toLowerCase()),
+            );
+          }
+          if (scope === 'file') {
+            filtered = filtered.filter((d) => ((d['links'] as unknown[]) ?? []).length === 0);
+          } else if (scope === 'frame' && nodeId) {
+            filtered = filtered.filter((d) =>
+              ((d['links'] as Array<{ nodeId: string }>) ?? []).some((l) => l.nodeId === nodeId),
+            );
+          }
           return jsonRes({
             items: filtered,
             totalCount: filtered.length,
             nextCursor: null,
           });
         }
-        if (u.endsWith('/api/v1/projects/proj-1/decisions') && method === 'POST') {
+        if (u.endsWith('/api/v1/projects/ws-file-1/decisions') && method === 'POST') {
           const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+          const rawLinks = (body['links'] as Array<Record<string, unknown>> | undefined) ?? [];
+          const id = `dec-${decisions.length + 1}`;
           const created = {
-            id: 'dec-1',
-            projectId: 'proj-1',
+            id,
+            projectId: 'ws-file-1',
             title: body['title'],
             context: body['context'] ?? null,
             decisionMade: null,
@@ -138,23 +149,21 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
             replacedById: null,
             replacedBy: null,
             replaces: [],
-            links: [
-              {
-                id: 'link-1',
-                decisionId: 'dec-1',
-                fileKey: 'open-file-key',
-                pageId: '0:1',
-                nodeId: '10:1',
-                nodeName: 'Card Frame',
-                nodeType: 'FRAME',
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-            ],
+            links: rawLinks.map((l, idx) => ({
+              id: `link-${idx + 1}`,
+              decisionId: id,
+              fileKey: l['fileKey'],
+              pageId: l['pageId'],
+              nodeId: l['nodeId'],
+              nodeName: l['nodeName'],
+              nodeType: l['nodeType'],
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            })),
             revisions: [
               {
                 id: 'rev-1',
-                decisionId: 'dec-1',
+                decisionId: id,
                 type: 'CREATED',
                 changes: [],
                 reason: null,
@@ -236,21 +245,18 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
       dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
     });
 
-    // Open project into Decision Log -> LOG-6 empty prompt.
-    await act(async () => {
-      buttonByText(mounted.container, 'Open')?.click();
-    });
+    // Signed-in user lands directly on the open Figma file's Decision Log (no project screen).
+    expect(mounted.container.textContent).toContain('Open File');
     expect(mounted.container.textContent).toContain('Record your first decision');
 
-    // Open New decision -> DEC-3 restores recent draft.
+    // Open New decision -> DEC-3 restores recent draft keyed by (userId, fileKey).
     await act(async () => {
       buttonByText(mounted.container, 'New decision')?.click();
     });
     await act(async () => {
-      dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
       dispatchMainMessage({
         type: 'storage:value',
-        key: 'draft:user-1:proj-1',
+        key: 'draft:user-1:open-file-key',
         value: {
           title: 'Restored Draft Title',
           status: 'PROPOSED',
@@ -266,7 +272,10 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
       'Restored Draft Title',
     );
 
-    // FIG-1, FIG-2: live selection updates and links selected node.
+    // Switch target to Selected frame(s), then live selection links selected node (FIG-1, FIG-2).
+    await act(async () => {
+      buttonByText(mounted.container, 'Selected frame(s)')?.click();
+    });
     await act(async () => {
       dispatchMainMessage({
         type: 'selection:changed',
@@ -304,20 +313,16 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
       buttonByText(mounted.container, 'Add link')?.click();
     });
 
-    // Save decision -> clears draft and navigates to DecisionDetail.
+    // Save decision -> clears file-keyed draft and navigates to DecisionDetail.
     await act(async () => {
       buttonByText(mounted.container, 'Save decision')?.click();
     });
     expect(window.parent.postMessage).toHaveBeenCalledWith(
-      { pluginMessage: { type: 'storage:set', key: 'draft:user-1:proj-1', value: null } },
+      { pluginMessage: { type: 'storage:set', key: 'draft:user-1:open-file-key', value: null } },
       '*',
     );
     expect(mounted.container.textContent).toContain('Restored Draft Title');
     expect(mounted.container.textContent).toContain('Card Frame');
-
-    await act(async () => {
-      dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
-    });
 
     // DET-1: empty optional fields (e.g. "Alternatives considered") are hidden.
     expect(mounted.container.textContent).not.toContain('Alternatives considered');
@@ -359,7 +364,7 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
     expect(mounted.container.textContent).toContain('New Card');
     expect(mounted.container.textContent).not.toContain('Node not found');
 
-    // STA-2, N-24: Edit status to REVISITED requires 5+ char reason; editing fields without status change does not.
+    // STA-2, N-24: Edit status to REVISITED requires 5+ char reason; editing without status change does not.
     await act(async () => {
       buttonByText(mounted.container, 'Edit')?.click();
     });
@@ -402,7 +407,24 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
       buttonByText(mounted.container, 'Cancel')?.click();
     });
 
-    // EDT-2, N-40: Delete requires confirmation dialog.
+    // Return to log and test Overall Figma file decision creation + Whole file filter.
+    await act(async () => {
+      buttonByText(mounted.container, 'Back')?.click();
+    });
+    expect(mounted.container.textContent).toContain('New Card');
+
+    await act(async () => {
+      buttonByText(mounted.container, 'Whole file')?.click();
+    });
+    expect(mounted.container.textContent).toContain('No file-wide decisions recorded yet.');
+
+    // Switch back to All, open dec-1, and test EDT-2 / N-40 delete confirmation dialog.
+    await act(async () => {
+      buttonByText(mounted.container, 'All')?.click();
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Restored Draft Title')?.click();
+    });
     await act(async () => {
       buttonByText(mounted.container, 'Delete')?.click();
     });
@@ -434,35 +456,8 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
       'fetch',
       vi.fn(async (url: string | URL | Request) => {
         const u = String(url);
-        if (u.endsWith('/api/v1/projects')) {
-          return jsonRes({
-            items: [
-              {
-                id: 'proj-1',
-                name: 'App',
-                description: null,
-                type: 'OTHER',
-                figmaFileKey: null,
-                figmaFileName: null,
-                decisionCount: 0,
-                createdAt: new Date().toISOString(),
-                updatedAt: new Date().toISOString(),
-              },
-            ],
-          });
-        }
-        if (u.endsWith('/api/v1/projects/proj-1')) {
-          return jsonRes({
-            id: 'proj-1',
-            name: 'App',
-            description: null,
-            type: 'OTHER',
-            figmaFileKey: null,
-            figmaFileName: null,
-            decisionCount: 0,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          });
+        if (u.includes('/api/v1/projects?fileKey=')) {
+          return jsonRes({ items: [] });
         }
         return jsonRes({ items: [], totalCount: 0, nextCursor: null });
       }),
@@ -478,7 +473,7 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
       dispatchMainMessage({ type: 'storage:value', key: 'token:user-1', value: 'tok-abc' });
     });
     await act(async () => {
-      buttonByText(mounted.container, 'Open')?.click();
+      dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
     });
     await act(async () => {
       buttonByText(mounted.container, 'New decision')?.click();
@@ -486,7 +481,7 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
     await act(async () => {
       dispatchMainMessage({
         type: 'storage:value',
-        key: 'draft:user-1:proj-1',
+        key: 'draft:user-1:open-file-key',
         value: {
           title: 'Stale Draft',
           savedAt: Date.now() - DRAFT_TTL_MS - 60_000,
@@ -496,7 +491,7 @@ describe('Checkpoint 6: Decision log, form, drafts, detail, links, and supersede
 
     expect((mounted.container.querySelector('#decision-title') as HTMLInputElement).value).toBe('');
     expect(window.parent.postMessage).toHaveBeenCalledWith(
-      { pluginMessage: { type: 'storage:set', key: 'draft:user-1:proj-1', value: null } },
+      { pluginMessage: { type: 'storage:set', key: 'draft:user-1:open-file-key', value: null } },
       '*',
     );
   });

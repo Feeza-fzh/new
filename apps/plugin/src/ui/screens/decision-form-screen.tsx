@@ -1,13 +1,12 @@
-// decision-form-screen.tsx – create/edit decision with 7-day drafts and selection links (DEC-1..4, STA-1..2,5, EDT-1, BIL-1).
+// decision-form-screen.tsx – create/edit decision for selected frame(s) or overall Figma file (DEC-1..4, STA-1..2,5, EDT-1, BIL-1).
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   DecisionCreate,
   DecisionUpdate,
   type DecisionStatus,
   type EvidenceLink,
   type FigmaLinkInput,
-  type ProjectSummary,
 } from '@ddl/shared';
 import { useRouter } from '../App.js';
 import { formatApiError } from '../api/client.js';
@@ -19,8 +18,7 @@ import {
   toUpdatePayload,
   updateDecision,
 } from '../api/decisions.js';
-import { getProject } from '../api/projects.js';
-import { DecisionStatusFields } from '../components/decision-status-fields.js';
+import { DecisionStatusFields, type DecisionTarget } from '../components/decision-status-fields.js';
 import {
   DecisionTextFields,
   INITIAL_TEXT_VALUES,
@@ -32,15 +30,33 @@ import { Spinner } from '../components/spinner.js';
 import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { useDecisionDraft, type DecisionDraftData } from '../hooks/use-decision-draft.js';
-import { usePluginMessage } from '../hooks/use-plugin-message.js';
-import { sendToMain } from '../plugin-bridge.js';
+import { useFigmaFile } from '../hooks/use-figma-file.js';
 
 type Props =
-  | { mode: 'create'; projectId: string; decisionId?: undefined }
-  | { mode: 'edit'; projectId: string; decisionId: string };
+  | { mode: 'create'; initialTarget?: DecisionTarget; decisionId?: undefined }
+  | { mode: 'edit'; decisionId: string; initialTarget?: undefined };
+
+function toFigmaLinks(fileKey: string, nodes: SelectionNodeItem[]): FigmaLinkInput[] {
+  const result: FigmaLinkInput[] = [];
+  const seen = new Set<string>();
+  for (const n of nodes) {
+    if (result.length >= 20) break;
+    if (seen.has(n.nodeId)) continue;
+    seen.add(n.nodeId);
+    result.push({
+      fileKey,
+      pageId: n.pageId,
+      nodeId: n.nodeId,
+      nodeName: n.nodeName.slice(0, 200),
+      nodeType: n.nodeType.slice(0, 40),
+    });
+  }
+  return result;
+}
 
 export function DecisionFormScreen(props: Props) {
   const { token, userId } = useAuth();
+  const { fileKey, selectedNodes, ensureWorkspace } = useFigmaFile();
   const { navigate } = useRouter();
   const isCreate = props.mode === 'create';
 
@@ -50,9 +66,13 @@ export function DecisionFormScreen(props: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-  const [project, setProject] = useState<ProjectSummary | null>(null);
-  const [currentFileKey, setCurrentFileKey] = useState<string | null>(null);
   const [originalStatus, setOriginalStatus] = useState<DecisionStatus>('PROPOSED');
+  const [target, setTarget] = useState<DecisionTarget>(() => {
+    if (props.mode === 'create' && props.initialTarget) {
+      return props.initialTarget;
+    }
+    return selectedNodes.length > 0 ? 'frame' : 'file';
+  });
 
   const [title, setTitle] = useState('');
   const [textValues, setTextValues] = useState<Record<TextFieldKey, string>>(INITIAL_TEXT_VALUES);
@@ -62,7 +82,10 @@ export function DecisionFormScreen(props: Props) {
   const [evidenceLinks, setEvidenceLinks] = useState<EvidenceLink[]>([]);
   const [links, setLinks] = useState<FigmaLinkInput[]>([]);
 
+  const autoLinkedRef = useRef(false);
+
   const handleRestoreDraft = useCallback((d: DecisionDraftData) => {
+    autoLinkedRef.current = true;
     setTitle(d.title);
     setTextValues({
       context: d.context,
@@ -77,14 +100,24 @@ export function DecisionFormScreen(props: Props) {
     setDecidedAtDate(d.decidedAtDate);
     setEvidenceLinks(d.evidenceLinks);
     setLinks(d.links);
+    setTarget(d.links.length > 0 ? 'frame' : 'file');
   }, []);
 
   const { draftLoaded, draftRestored, saveDraft, clearDraft } = useDecisionDraft({
     enabled: isCreate,
     userId,
-    projectId: props.projectId,
+    fileKey,
     onRestore: handleRestoreDraft,
   });
+
+  // Auto-prepopulate selected frame(s) on create when opening with an active canvas selection.
+  useEffect(() => {
+    if (!isCreate || !draftLoaded || autoLinkedRef.current) return;
+    if (target === 'frame' && fileKey && selectedNodes.length > 0 && links.length === 0) {
+      autoLinkedRef.current = true;
+      setLinks(toFigmaLinks(fileKey, selectedNodes));
+    }
+  }, [isCreate, draftLoaded, target, fileKey, selectedNodes, links.length]);
 
   useEffect(() => {
     if (!isCreate || !draftLoaded) return;
@@ -109,12 +142,7 @@ export function DecisionFormScreen(props: Props) {
   ]);
 
   useEffect(() => {
-    if (token === null) return;
-    sendToMain({ type: 'file:info' });
-    void getProject(props.projectId, token).then((res) => {
-      if (res.ok) setProject(res.data);
-    });
-    if (props.mode !== 'edit') return;
+    if (token === null || props.mode !== 'edit') return;
 
     setLoading(true);
     void getDecision(props.decisionId, token).then((res) => {
@@ -139,34 +167,35 @@ export function DecisionFormScreen(props: Props) {
         constraints: d.constraints ?? '',
       });
     });
-  }, [token, props.projectId, props.mode, props.decisionId]);
-
-  usePluginMessage(
-    'file:info',
-    useCallback((msg) => setCurrentFileKey(msg.fileKey), []),
-  );
-
-  const isDifferentFile =
-    currentFileKey !== null &&
-    project !== null &&
-    project.figmaFileKey !== null &&
-    project.figmaFileKey !== currentFileKey;
+  }, [token, props.mode, props.decisionId]);
 
   const needsStatusReason =
     !isCreate && status !== originalStatus && (status === 'REVISITED' || status === 'SUPERSEDED');
 
+  const handleTargetChange = (nextTarget: DecisionTarget) => {
+    autoLinkedRef.current = true;
+    setTarget(nextTarget);
+    if (nextTarget === 'file') {
+      setLinks([]);
+    } else if (fileKey && selectedNodes.length > 0 && links.length === 0) {
+      setLinks(toFigmaLinks(fileKey, selectedNodes));
+    }
+  };
+
   const handleAttachNodes = (nodes: SelectionNodeItem[]) => {
-    if (!currentFileKey) return;
+    if (!fileKey) return;
+    autoLinkedRef.current = true;
+    setTarget('frame');
     setLinks((prev) => {
       const next = [...prev];
       const existing = new Set(prev.map((l) => `${l.fileKey}\0${l.nodeId}`));
       for (const n of nodes) {
         if (next.length >= 20) break;
-        const key = `${currentFileKey}\0${n.nodeId}`;
+        const key = `${fileKey}\0${n.nodeId}`;
         if (existing.has(key)) continue;
         existing.add(key);
         next.push({
-          fileKey: currentFileKey,
+          fileKey,
           pageId: n.pageId,
           nodeId: n.nodeId,
           nodeName: n.nodeName.slice(0, 200),
@@ -184,6 +213,7 @@ export function DecisionFormScreen(props: Props) {
     setStatus('PROPOSED');
     setEvidenceLinks([]);
     setLinks([]);
+    setTarget(selectedNodes.length > 0 ? 'frame' : 'file');
   };
 
   const submitForm = async (e: FormEvent) => {
@@ -196,13 +226,14 @@ export function DecisionFormScreen(props: Props) {
       return setFieldErrors({ statusReason: 'Enter a reason of at least 5 characters.' });
     }
 
+    const effectiveLinks = target === 'file' ? [] : links;
     const values = {
       title,
       ...textValues,
       status,
       decidedAtDate,
       evidenceLinks,
-      links,
+      links: effectiveLinks,
       statusReason,
     };
     const parsed = isCreate
@@ -216,10 +247,18 @@ export function DecisionFormScreen(props: Props) {
     }
 
     setSubmitting(true);
-    const res =
-      props.mode === 'create'
-        ? await createDecision(props.projectId, parsed.data as DecisionCreate, token)
-        : await updateDecision(props.decisionId, parsed.data as DecisionUpdate, token);
+    let res;
+    if (props.mode === 'create') {
+      const ws = await ensureWorkspace();
+      if (!ws.ok) {
+        setSubmitting(false);
+        setFormError(ws.error);
+        return;
+      }
+      res = await createDecision(ws.workspaceId, parsed.data as DecisionCreate, token);
+    } else {
+      res = await updateDecision(props.decisionId, parsed.data as DecisionUpdate, token);
+    }
     setSubmitting(false);
 
     if (!res.ok) {
@@ -228,7 +267,7 @@ export function DecisionFormScreen(props: Props) {
       return;
     }
     if (isCreate) clearDraft();
-    navigate({ name: 'decision-detail', projectId: props.projectId, decisionId: res.data.id });
+    navigate({ name: 'decision-detail', decisionId: res.data.id });
   };
 
   if (loading) {
@@ -249,7 +288,7 @@ export function DecisionFormScreen(props: Props) {
           <button
             type="button"
             className="plugin-btn-secondary"
-            onClick={() => navigate({ name: 'decision-list', projectId: props.projectId })}
+            onClick={() => navigate({ name: 'decision-list' })}
           >
             Back to log
           </button>
@@ -260,12 +299,8 @@ export function DecisionFormScreen(props: Props) {
 
   const backTarget =
     props.mode === 'edit'
-      ? {
-          name: 'decision-detail' as const,
-          projectId: props.projectId,
-          decisionId: props.decisionId,
-        }
-      : { name: 'decision-list' as const, projectId: props.projectId };
+      ? ({ name: 'decision-detail', decisionId: props.decisionId } as const)
+      : ({ name: 'decision-list' } as const);
 
   return (
     <form className="plugin-shell" onSubmit={(e) => void submitForm(e)}>
@@ -301,6 +336,8 @@ export function DecisionFormScreen(props: Props) {
         <DecisionStatusFields
           isCreate={isCreate}
           originalStatus={originalStatus}
+          target={target}
+          onTargetChange={handleTargetChange}
           title={title}
           onTitleChange={setTitle}
           status={status}
@@ -311,7 +348,6 @@ export function DecisionFormScreen(props: Props) {
           statusReason={statusReason}
           onStatusReasonChange={setStatusReason}
           fieldErrors={fieldErrors}
-          isDifferentFile={isDifferentFile}
           links={links}
           onAttachNodes={handleAttachNodes}
           onRemoveLink={(nodeId) => setLinks((prev) => prev.filter((l) => l.nodeId !== nodeId))}

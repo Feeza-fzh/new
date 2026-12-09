@@ -1,8 +1,11 @@
-// decision-status-fields.tsx – title, status, date, status reason, and create-time Figma links (DEC-1, STA-1..2,5, FIG-2).
+// decision-status-fields.tsx – title, status, date, status reason, and frame vs. overall-file scope (DEC-1, STA-1..2,5, FIG-2).
 
 import { DecisionStatus, type FigmaLinkInput } from '@ddl/shared';
 import type { SelectionNodeItem } from '../api/decision-types.js';
+import { NodeTypeIcon } from './node-type-icon.js';
 import { SelectionPicker } from './selection-picker.js';
+
+export type DecisionTarget = 'frame' | 'file';
 
 const STATUS_OPTIONS: Array<{ value: DecisionStatus; label: string }> = [
   { value: 'PROPOSED', label: 'Proposed' },
@@ -14,6 +17,8 @@ const STATUS_OPTIONS: Array<{ value: DecisionStatus; label: string }> = [
 type Props = {
   isCreate: boolean;
   originalStatus: DecisionStatus;
+  target: DecisionTarget;
+  onTargetChange: (target: DecisionTarget) => void;
   title: string;
   onTitleChange: (val: string) => void;
   status: DecisionStatus;
@@ -24,7 +29,6 @@ type Props = {
   statusReason: string;
   onStatusReasonChange: (val: string) => void;
   fieldErrors: Record<string, string>;
-  isDifferentFile: boolean;
   links: FigmaLinkInput[];
   onAttachNodes: (nodes: SelectionNodeItem[]) => void;
   onRemoveLink: (nodeId: string) => void;
@@ -111,33 +115,71 @@ export function DecisionStatusFields(props: Props) {
 
       {props.isCreate && (
         <div className="plugin-field">
-          <SelectionPicker
-            isDifferentFile={props.isDifferentFile}
-            actionLabel="Link selected nodes"
-            onAttachSelection={props.onAttachNodes}
-          />
-          {props.links.length > 0 && (
-            <div className="plugin-link-list">
-              {props.links.map((l) => (
-                <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-link-row">
-                  <div className="plugin-row-between">
-                    <span
-                      className="plugin-caption"
-                      style={{ minWidth: 0, wordBreak: 'break-word' }}
-                    >
-                      {l.nodeName} ({l.nodeType})
-                    </span>
-                    <button
-                      type="button"
-                      className="plugin-btn-ghost-danger plugin-btn-sm"
-                      onClick={() => props.onRemoveLink(l.nodeId)}
-                    >
-                      Remove
-                    </button>
-                  </div>
+          <span className="plugin-label">Applies to</span>
+          <div className="plugin-target-toggle" role="group" aria-label="Decision target">
+            <button
+              type="button"
+              aria-pressed={props.target === 'frame'}
+              className={
+                props.target === 'frame'
+                  ? 'plugin-scope-tab plugin-scope-tab-active'
+                  : 'plugin-scope-tab'
+              }
+              onClick={() => props.onTargetChange('frame')}
+            >
+              Selected frame(s)
+            </button>
+            <button
+              type="button"
+              aria-pressed={props.target === 'file'}
+              className={
+                props.target === 'file'
+                  ? 'plugin-scope-tab plugin-scope-tab-active'
+                  : 'plugin-scope-tab'
+              }
+              onClick={() => props.onTargetChange('file')}
+            >
+              Overall Figma file
+            </button>
+          </div>
+
+          {props.target === 'file' ? (
+            <p className="plugin-caption">
+              Saved at the Figma file level without linking a specific frame.
+            </p>
+          ) : (
+            <>
+              <SelectionPicker
+                actionLabel="Link selected nodes"
+                onAttachSelection={props.onAttachNodes}
+              />
+              {props.links.length > 0 && (
+                <div className="plugin-link-list">
+                  {props.links.map((l) => (
+                    <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-link-row">
+                      <div className="plugin-row-between">
+                        <span
+                          className="plugin-row plugin-caption"
+                          style={{ minWidth: 0, wordBreak: 'break-word' }}
+                        >
+                          <NodeTypeIcon nodeType={l.nodeType} />
+                          <span>
+                            {l.nodeName} ({l.nodeType})
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          className="plugin-btn-ghost-danger plugin-btn-sm"
+                          onClick={() => props.onRemoveLink(l.nodeId)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              ))}
-            </div>
+              )}
+            </>
           )}
         </div>
       )}

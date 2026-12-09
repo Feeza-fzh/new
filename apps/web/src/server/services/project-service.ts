@@ -28,7 +28,32 @@ function toProjectSummary(project: Project & { _count: { decisions: number } }):
   };
 }
 
-export async function listProjects(options: { userId: string }): Promise<ProjectSummary[]> {
+export async function listProjects(options: {
+  userId: string;
+  fileKey?: string;
+}): Promise<ProjectSummary[]> {
+  if (options.fileKey) {
+    const direct = await db.project.findMany({
+      where: { userId: options.userId, figmaFileKey: options.fileKey },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      include: { _count: { select: { decisions: true } } },
+    });
+    if (direct.length > 0) {
+      return direct.map(toProjectSummary);
+    }
+    // Preserve legacy records whose Project had no figmaFileKey but has linked decisions for this file.
+    const legacyByLink = await db.project.findMany({
+      where: {
+        userId: options.userId,
+        figmaFileKey: null,
+        decisions: { some: { links: { some: { fileKey: options.fileKey } } } },
+      },
+      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+      include: { _count: { select: { decisions: true } } },
+    });
+    return legacyByLink.map(toProjectSummary);
+  }
+
   const rows = await db.project.findMany({
     where: { userId: options.userId },
     orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
@@ -61,6 +86,18 @@ export async function createProject(options: {
       // BIL-1, N-02: lock user row before counting projects so concurrent creates cannot exceed limit.
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${options.userId} FOR UPDATE`;
       const user = await tx.user.findUniqueOrThrow({ where: { id: options.userId } });
+
+      // Idempotent 1-to-1 file container resolution for a given (userId, figmaFileKey).
+      if (options.input.figmaFileKey) {
+        const existingForFile = await tx.project.findFirst({
+          where: { userId: options.userId, figmaFileKey: options.input.figmaFileKey },
+          orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
+          include: { _count: { select: { decisions: true } } },
+        });
+        if (existingForFile) {
+          return toProjectSummary(existingForFile);
+        }
+      }
 
       if (user.plan === 'FREE') {
         const count = await tx.project.count({ where: { userId: options.userId } });

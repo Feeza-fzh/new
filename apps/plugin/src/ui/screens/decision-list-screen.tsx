@@ -1,49 +1,40 @@
-// decision-list-screen.tsx – searchable, filterable decision log with cursor pagination (LOG-1..LOG-6, PRJ-2).
+// decision-list-screen.tsx – file-first decision log scoped to the open Figma file and live frame selection.
+// Displays figma.root.name as a read-only document label with zero manual project setup (LOG-1..LOG-6, FIG-6).
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { DecisionStatus, ProjectSummary } from '@ddl/shared';
+import type { DecisionScope, DecisionStatus } from '@ddl/shared';
 import { useRouter } from '../App.js';
-import { apiGet, formatApiError } from '../api/client.js';
-import type { DecisionListResponse, DecisionSummaryItem } from '../api/decision-types.js';
+import { formatApiError } from '../api/client.js';
+import type { DecisionSummaryItem } from '../api/decision-types.js';
+import { buildDecisionQueryString, listDecisions } from '../api/decisions.js';
 import { DecisionFilterBar } from '../components/decision-filter-bar.js';
 import { ErrorBanner } from '../components/error-banner.js';
+import { NodeTypeIcon } from '../components/node-type-icon.js';
 import { Spinner } from '../components/spinner.js';
 import { StatusBadge } from '../components/status-badge.js';
-import { ChevronLeftIcon, DocumentEmptyIcon } from '../components/ui-icons.js';
+import { DocumentEmptyIcon, FileDocumentIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
-import { usePluginMessage } from '../hooks/use-plugin-message.js';
-import { sendToMain } from '../plugin-bridge.js';
+import { useFigmaFile } from '../hooks/use-figma-file.js';
 
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
   | { kind: 'loaded'; items: DecisionSummaryItem[]; totalCount: number; nextCursor: string | null };
 
-function buildDecisionQuery(opts: {
-  q: string;
-  statuses: DecisionStatus[];
-  from: string;
-  to: string;
-  order: 'asc' | 'desc';
-  cursor?: string | null;
-}): string {
-  const params = new URLSearchParams();
-  params.set('order', opts.order);
-  params.set('limit', '25');
-  if (opts.q.trim().length > 0) params.set('q', opts.q.trim());
-  if (opts.statuses.length > 0) params.set('status', opts.statuses.join(','));
-  if (opts.from) params.set('from', `${opts.from}T00:00:00.000Z`);
-  if (opts.to) params.set('to', `${opts.to}T23:59:59.999Z`);
-  if (opts.cursor) params.set('cursor', opts.cursor);
-  return params.toString();
-}
-
-export function DecisionListScreen({ projectId }: { projectId: string }) {
-  const { token } = useAuth();
+export function DecisionListScreen() {
+  const { token, signOut } = useAuth();
+  const {
+    fileName,
+    fileReady,
+    selectedNodes,
+    workspaceId,
+    workspaceReady,
+    workspaceError,
+    refreshWorkspace,
+  } = useFigmaFile();
   const { navigate } = useRouter();
-  const [project, setProject] = useState<ProjectSummary | null>(null);
-  const [currentFileKey, setCurrentFileKey] = useState<string | null>(null);
 
+  const [scope, setScope] = useState<DecisionScope>('all');
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [statuses, setStatuses] = useState<DecisionStatus[]>([]);
@@ -53,27 +44,42 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
 
+  const activeNode = selectedNodes[0] ?? null;
+  const activeNodeId = scope === 'frame' ? activeNode?.nodeId : undefined;
+
   const hasFilters =
     appliedQuery.trim().length > 0 || statuses.length > 0 || fromDate !== '' || toDate !== '';
 
   const fetchDecisions = useCallback(
     async (cursor?: string | null) => {
-      if (token === null) return;
+      if (token === null || !fileReady || !workspaceReady) return;
+      if (workspaceError !== null) {
+        setState({ kind: 'error', message: workspaceError });
+        return;
+      }
+      if (workspaceId === null) {
+        setState({ kind: 'loaded', items: [], totalCount: 0, nextCursor: null });
+        return;
+      }
+      if (scope === 'frame' && !activeNodeId) {
+        setState({ kind: 'loaded', items: [], totalCount: 0, nextCursor: null });
+        return;
+      }
+
       if (cursor) setLoadingMore(true);
       else setState({ kind: 'loading' });
 
-      const qs = buildDecisionQuery({
+      const qs = buildDecisionQueryString({
         q: appliedQuery,
         statuses,
+        scope,
+        nodeId: activeNodeId,
         from: fromDate,
         to: toDate,
         order,
         cursor,
       });
-      const res = await apiGet<DecisionListResponse>(
-        `/api/v1/projects/${projectId}/decisions?${qs}`,
-        token,
-      );
+      const res = await listDecisions(workspaceId, qs, token);
       if (cursor) setLoadingMore(false);
 
       if (!res.ok) {
@@ -101,25 +107,25 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
         });
       }
     },
-    [token, projectId, appliedQuery, statuses, fromDate, toDate, order],
+    [
+      token,
+      fileReady,
+      workspaceReady,
+      workspaceError,
+      workspaceId,
+      scope,
+      activeNodeId,
+      appliedQuery,
+      statuses,
+      fromDate,
+      toDate,
+      order,
+    ],
   );
-
-  useEffect(() => {
-    if (token === null) return;
-    sendToMain({ type: 'file:info' });
-    void apiGet<ProjectSummary>(`/api/v1/projects/${projectId}`, token).then((res) => {
-      if (res.ok) setProject(res.data);
-    });
-  }, [token, projectId]);
 
   useEffect(() => {
     void fetchDecisions();
   }, [fetchDecisions]);
-
-  usePluginMessage(
-    'file:info',
-    useCallback((msg) => setCurrentFileKey(msg.fileKey), []),
-  );
 
   const toggleStatus = (target: DecisionStatus) => {
     setStatuses((prev) =>
@@ -140,38 +146,128 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
     setAppliedQuery(searchInput);
   };
 
-  const isDifferentFile =
-    currentFileKey !== null &&
-    project !== null &&
-    project.figmaFileKey !== null &&
-    project.figmaFileKey !== currentFileKey;
+  const handleRetry = () => {
+    if (workspaceError !== null) {
+      void refreshWorkspace();
+    } else {
+      void fetchDecisions();
+    }
+  };
+
+  const displayFileName = fileName.trim() || 'Untitled Figma file';
+  const createTarget: 'frame' | 'file' =
+    scope === 'file' ? 'file' : activeNode !== null ? 'frame' : 'file';
+
+  const renderEmptyState = () => {
+    if (hasFilters) {
+      return (
+        <>
+          <p className="plugin-subtitle">No decisions match these filters.</p>
+          <button type="button" className="plugin-btn-secondary" onClick={clearFilters}>
+            Clear filters
+          </button>
+        </>
+      );
+    }
+
+    if (scope === 'frame' && activeNode === null) {
+      return (
+        <>
+          <p className="plugin-subtitle">
+            Select a frame on the canvas to view decisions linked to it.
+          </p>
+          <button type="button" className="plugin-btn-secondary" onClick={() => setScope('all')}>
+            Show all decisions
+          </button>
+        </>
+      );
+    }
+
+    if (scope === 'frame' && activeNode !== null) {
+      return (
+        <>
+          <p className="plugin-subtitle">
+            No decisions linked to <strong>{activeNode.nodeName || activeNode.nodeId}</strong> yet.
+          </p>
+          <div className="plugin-row">
+            <button
+              type="button"
+              className="plugin-btn-primary"
+              onClick={() => navigate({ name: 'decision-create', initialTarget: 'frame' })}
+            >
+              New decision
+            </button>
+            <button type="button" className="plugin-btn-ghost" onClick={() => setScope('all')}>
+              Show all
+            </button>
+          </div>
+        </>
+      );
+    }
+
+    if (scope === 'file') {
+      return (
+        <>
+          <p className="plugin-subtitle">No file-wide decisions recorded yet.</p>
+          <button
+            type="button"
+            className="plugin-btn-primary"
+            onClick={() => navigate({ name: 'decision-create', initialTarget: 'file' })}
+          >
+            New decision
+          </button>
+        </>
+      );
+    }
+
+    return (
+      <>
+        <p className="plugin-subtitle">Record your first decision for this Figma file.</p>
+        <button
+          type="button"
+          className="plugin-btn-primary"
+          onClick={() => navigate({ name: 'decision-create', initialTarget: createTarget })}
+        >
+          Record decision
+        </button>
+      </>
+    );
+  };
 
   return (
     <main className="plugin-shell">
       <header className="plugin-header">
-        <div className="plugin-header-left">
+        <div className="plugin-file-identity" title={displayFileName}>
+          <span className="plugin-file-icon">
+            <FileDocumentIcon />
+          </span>
+          <h1 className="plugin-title" aria-label="Current Figma file">
+            {fileReady ? displayFileName : 'Detecting file...'}
+          </h1>
+        </div>
+        <div className="plugin-header-actions">
           <button
             type="button"
-            className="plugin-btn-ghost plugin-back-btn"
-            onClick={() => navigate({ name: 'project-list' })}
+            className="plugin-btn-primary plugin-btn-sm"
+            disabled={!fileReady}
+            onClick={() => navigate({ name: 'decision-create', initialTarget: createTarget })}
           >
-            <ChevronLeftIcon />
-            Projects
+            New decision
           </button>
-          <h1 className="plugin-title">{project?.name ?? 'Decision log'}</h1>
+          <button
+            type="button"
+            className="plugin-btn-secondary plugin-btn-sm"
+            onClick={() => void signOut()}
+          >
+            Sign out
+          </button>
         </div>
-        <button
-          type="button"
-          className="plugin-btn-primary"
-          onClick={() => navigate({ name: 'decision-create', projectId })}
-        >
-          New decision
-        </button>
       </header>
 
       <DecisionFilterBar
-        isDifferentFile={isDifferentFile}
-        onRelinkProject={() => navigate({ name: 'project-relink', projectId })}
+        selectedNodes={selectedNodes}
+        scope={scope}
+        onScopeChange={setScope}
         searchInput={searchInput}
         onSearchInputChange={setSearchInput}
         onSearchSubmit={handleSearchSubmit}
@@ -205,11 +301,7 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
         {state.kind === 'error' && (
           <div className="plugin-centered">
             <ErrorBanner message={state.message} />
-            <button
-              type="button"
-              className="plugin-btn-primary"
-              onClick={() => void fetchDecisions()}
-            >
+            <button type="button" className="plugin-btn-primary" onClick={handleRetry}>
               Retry
             </button>
           </div>
@@ -220,71 +312,61 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
             <span className="plugin-empty-icon">
               <DocumentEmptyIcon />
             </span>
-            {hasFilters ? (
-              <>
-                <p className="plugin-subtitle">No decisions match these filters.</p>
-                <button type="button" className="plugin-btn-secondary" onClick={clearFilters}>
-                  Clear filters
-                </button>
-              </>
-            ) : (
-              <>
-                <p className="plugin-subtitle">Record your first decision</p>
-                <button
-                  type="button"
-                  className="plugin-btn-primary"
-                  onClick={() => navigate({ name: 'decision-create', projectId })}
-                >
-                  Record decision
-                </button>
-              </>
-            )}
+            {renderEmptyState()}
           </div>
         )}
 
         {state.kind === 'loaded' && state.items.length > 0 && (
           <div className="plugin-list">
-            {state.items.map((item) => (
-              <article key={item.id} className="plugin-list-item">
-                <div className="plugin-item-meta">
-                  <StatusBadge status={item.status} />
-                  <span className="plugin-caption">
-                    {item.decidedAt.slice(0, 10)} &middot; {item.links.length}{' '}
-                    {item.links.length === 1 ? 'link' : 'links'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="plugin-item-title-btn"
-                  onClick={() =>
-                    navigate({ name: 'decision-detail', projectId, decisionId: item.id })
-                  }
-                >
-                  {item.title}
-                </button>
-                {item.replacedBy && (
-                  <p className="plugin-caption">
-                    Superseded by{' '}
-                    <button
-                      type="button"
-                      className="plugin-btn-link"
-                      onClick={() =>
-                        navigate({
-                          name: 'decision-detail',
-                          projectId,
-                          decisionId: item.replacedBy?.id ?? item.id,
-                        })
-                      }
-                    >
-                      {item.replacedBy.title}
-                    </button>
-                  </p>
-                )}
-              </article>
-            ))}
+            {state.items.map((item) => {
+              const firstLink = item.links[0] ?? null;
+              return (
+                <article key={item.id} className="plugin-list-item">
+                  <div className="plugin-item-meta">
+                    <StatusBadge status={item.status} />
+                    <span className="plugin-caption">{item.decidedAt.slice(0, 10)}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="plugin-item-title-btn"
+                    onClick={() => navigate({ name: 'decision-detail', decisionId: item.id })}
+                  >
+                    {item.title}
+                  </button>
+                  <div className="plugin-row">
+                    {firstLink ? (
+                      <span className="plugin-frame-pill">
+                        <NodeTypeIcon nodeType={firstLink.nodeType} />
+                        <span>{firstLink.nodeName}</span>
+                        {item.links.length > 1 && <span>+{item.links.length - 1}</span>}
+                      </span>
+                    ) : (
+                      <span className="plugin-frame-pill plugin-frame-pill-muted">Whole file</span>
+                    )}
+                  </div>
+                  {item.replacedBy && (
+                    <p className="plugin-caption">
+                      Superseded by{' '}
+                      <button
+                        type="button"
+                        className="plugin-btn-link"
+                        onClick={() =>
+                          navigate({
+                            name: 'decision-detail',
+                            decisionId: item.replacedBy?.id ?? item.id,
+                          })
+                        }
+                      >
+                        {item.replacedBy.title}
+                      </button>
+                    </p>
+                  )}
+                </article>
+              );
+            })}
 
             {state.nextCursor !== null && (
-              <div className="plugin-projects-list-footer">
+              <div className="plugin-list-footer">
                 <button
                   type="button"
                   className="plugin-btn-secondary plugin-full-width"

@@ -5,6 +5,7 @@ import {
   DecisionUpdate,
   EvidenceLink,
   ProjectCreate,
+  ProjectListQuery,
   SupersedeInput,
 } from '../index.js';
 
@@ -52,10 +53,20 @@ describe('shared project and decision Zod schemas (N-24, N-25, N-30)', () => {
     expect('replacedByDecisionId' in stripped).toBe(false);
   });
 
-  it('parses DecisionListQuery defaults and SupersedeInput', () => {
+  it('parses DecisionListQuery defaults, scope/nodeId filters, ProjectListQuery, and SupersedeInput', () => {
     const query = DecisionListQuery.parse({});
     expect(query.order).toBe('desc');
     expect(query.limit).toBe(25);
+    expect(query.scope).toBe('all');
+    expect(query.nodeId).toBeUndefined();
+
+    const frameQuery = DecisionListQuery.parse({ scope: 'frame', nodeId: '10:20' });
+    expect(frameQuery.scope).toBe('frame');
+    expect(frameQuery.nodeId).toBe('10:20');
+    expect(DecisionListQuery.safeParse({ scope: 'invalid' }).success).toBe(false);
+
+    expect(ProjectListQuery.parse({ fileKey: 'file-abc' }).fileKey).toBe('file-abc');
+    expect(ProjectListQuery.safeParse({ fileKey: '' }).success).toBe(false);
 
     expect(SupersedeInput.parse({ replacedByDecisionId: null }).replacedByDecisionId).toBeNull();
   });
