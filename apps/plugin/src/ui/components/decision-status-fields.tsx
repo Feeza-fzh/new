@@ -159,8 +159,14 @@ export function DecisionStatusFields(props: Props) {
                     <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-link-row">
                       <div className="plugin-row-between">
                         <span
-                          className="plugin-row plugin-caption"
-                          style={{ minWidth: 0, wordBreak: 'break-word' }}
+                          className="plugin-caption"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 'var(--spacing-system-extra-small-spacing)',
+                            minWidth: 0,
+                            overflowWrap: 'anywhere',
+                          }}
                         >
                           <NodeTypeIcon nodeType={l.nodeType} />
                           <span>
