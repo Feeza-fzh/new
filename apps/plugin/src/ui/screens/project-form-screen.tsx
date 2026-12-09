@@ -9,6 +9,7 @@ import { formatApiError } from '../api/client.js';
 import { createProject, getProject, updateProject } from '../api/projects.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Spinner } from '../components/spinner.js';
+import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { usePluginMessage } from '../hooks/use-plugin-message.js';
 import { sendToMain } from '../plugin-bridge.js';
@@ -170,14 +171,17 @@ export function ProjectFormScreen(props: Props) {
   return (
     <form className="plugin-shell" onSubmit={(e) => void handleSubmit(e)}>
       <header className="plugin-header">
-        <h1 className="plugin-title">{heading}</h1>
-        <button
-          type="button"
-          className="plugin-btn-link"
-          onClick={() => navigate({ name: 'project-list' })}
-        >
-          Back
-        </button>
+        <div className="plugin-header-left">
+          <button
+            type="button"
+            className="plugin-btn-ghost plugin-back-btn"
+            onClick={() => navigate({ name: 'project-list' })}
+          >
+            <ChevronLeftIcon />
+            Back
+          </button>
+          <h1 className="plugin-title">{heading}</h1>
+        </div>
       </header>
 
       <section className="plugin-body">
@@ -189,11 +193,16 @@ export function ProjectFormScreen(props: Props) {
               Relink <strong>{project?.name}</strong> to the currently open Figma file. Existing
               links keep their page and node IDs.
             </p>
-            <div className="plugin-card">
-              <span className="plugin-caption">Previous file</span>
-              <span>{project?.figmaFileName || project?.figmaFileKey || 'None'}</span>
-              <span className="plugin-caption">Open file</span>
-              <span>{fileName || fileKey || 'Detecting...'}</span>
+            <div className="plugin-surface-subtle">
+              <div className="plugin-field">
+                <span className="plugin-section-heading">Previous file</span>
+                <span>{project?.figmaFileName || project?.figmaFileKey || 'None'}</span>
+              </div>
+              <hr className="plugin-divider" />
+              <div className="plugin-field">
+                <span className="plugin-section-heading">Open file</span>
+                <span>{fileName || fileKey || 'Detecting...'}</span>
+              </div>
             </div>
           </>
         ) : (
@@ -206,6 +215,7 @@ export function ProjectFormScreen(props: Props) {
                 id="project-name"
                 type="text"
                 maxLength={80}
+                placeholder="e.g. Checkout redesign"
                 className="plugin-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -241,6 +251,7 @@ export function ProjectFormScreen(props: Props) {
                 id="project-description"
                 rows={3}
                 maxLength={500}
+                placeholder="Short scope or context for this log"
                 className="plugin-textarea"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -248,7 +259,10 @@ export function ProjectFormScreen(props: Props) {
             </div>
 
             {props.mode === 'create' && (
-              <p className="plugin-caption">Figma file: {fileName || fileKey || 'Detecting...'}</p>
+              <div className="plugin-surface-subtle">
+                <span className="plugin-section-heading">Linked Figma file</span>
+                <span className="plugin-caption">{fileName || fileKey || 'Detecting...'}</span>
+              </div>
             )}
           </>
         )}

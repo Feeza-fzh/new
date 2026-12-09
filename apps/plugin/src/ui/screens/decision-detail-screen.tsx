@@ -18,6 +18,7 @@ import { ErrorBanner } from '../components/error-banner.js';
 import { FigmaLinksSection } from '../components/figma-links-section.js';
 import { RevisionHistorySection } from '../components/revision-history-section.js';
 import { Spinner } from '../components/spinner.js';
+import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { usePluginMessage } from '../hooks/use-plugin-message.js';
 import { sendToMain } from '../plugin-bridge.js';
@@ -190,31 +191,34 @@ export function DecisionDetailScreen({
   return (
     <main className="plugin-shell">
       <header className="plugin-header">
-        <button
-          type="button"
-          className="plugin-btn-link"
-          onClick={() => navigate({ name: 'decision-list', projectId })}
-        >
-          Back
-        </button>
+        <div className="plugin-header-left">
+          <button
+            type="button"
+            className="plugin-btn-ghost plugin-back-btn"
+            onClick={() => navigate({ name: 'decision-list', projectId })}
+          >
+            <ChevronLeftIcon />
+            Back
+          </button>
+        </div>
         <div className="plugin-header-actions">
           <button
             type="button"
-            className="plugin-btn-secondary"
+            className="plugin-btn-secondary plugin-btn-sm"
             onClick={() => navigate({ name: 'decision-edit', projectId, decisionId })}
           >
             Edit
           </button>
           <button
             type="button"
-            className="plugin-btn-secondary"
+            className="plugin-btn-secondary plugin-btn-sm"
             onClick={() => navigate({ name: 'decision-supersede', projectId, decisionId })}
           >
             Supersede
           </button>
           <button
             type="button"
-            className="plugin-btn-link-danger"
+            className="plugin-btn-ghost-danger plugin-btn-sm"
             onClick={() => setConfirmDelete(true)}
           >
             Delete
@@ -258,7 +262,7 @@ export function DecisionDetailScreen({
               Delete <strong>{decision.title}</strong>? Any decision it replaced will be marked
               Revisited.
             </p>
-            <div className="plugin-row">
+            <div className="plugin-modal-actions">
               <button
                 type="button"
                 className="plugin-btn-secondary"

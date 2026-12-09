@@ -11,6 +11,7 @@ import type {
 } from '../api/decision-types.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Spinner } from '../components/spinner.js';
+import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 
 export function SupersedeScreen({
@@ -129,14 +130,17 @@ export function SupersedeScreen({
   return (
     <form className="plugin-shell" onSubmit={(e) => void handleSubmit(e)}>
       <header className="plugin-header">
-        <h1 className="plugin-title">Supersede decision</h1>
-        <button
-          type="button"
-          className="plugin-btn-link"
-          onClick={() => navigate({ name: 'decision-detail', projectId, decisionId })}
-        >
-          Back
-        </button>
+        <div className="plugin-header-left">
+          <button
+            type="button"
+            className="plugin-btn-ghost plugin-back-btn"
+            onClick={() => navigate({ name: 'decision-detail', projectId, decisionId })}
+          >
+            <ChevronLeftIcon />
+            Back
+          </button>
+          <h1 className="plugin-title">Supersede decision</h1>
+        </div>
       </header>
 
       <section className="plugin-body">
@@ -170,6 +174,7 @@ export function SupersedeScreen({
             rows={3}
             maxLength={1000}
             className="plugin-textarea"
+            placeholder="Explain why this decision is being superseded..."
             value={statusReason}
             onChange={(e) => setStatusReason(e.target.value)}
           />

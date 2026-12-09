@@ -9,6 +9,7 @@ import { DecisionFilterBar } from '../components/decision-filter-bar.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Spinner } from '../components/spinner.js';
 import { StatusBadge } from '../components/status-badge.js';
+import { ChevronLeftIcon, DocumentEmptyIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { usePluginMessage } from '../hooks/use-plugin-message.js';
 import { sendToMain } from '../plugin-bridge.js';
@@ -148,12 +149,13 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
   return (
     <main className="plugin-shell">
       <header className="plugin-header">
-        <div className="plugin-row">
+        <div className="plugin-header-left">
           <button
             type="button"
-            className="plugin-btn-link"
+            className="plugin-btn-ghost plugin-back-btn"
             onClick={() => navigate({ name: 'project-list' })}
           >
+            <ChevronLeftIcon />
             Projects
           </button>
           <h1 className="plugin-title">{project?.name ?? 'Decision log'}</h1>
@@ -186,7 +188,14 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
         onClearFilters={clearFilters}
       />
 
-      <section className="plugin-body" aria-label="Decision results">
+      <section
+        className={
+          state.kind === 'loaded' && state.items.length > 0
+            ? 'plugin-body plugin-body-flush'
+            : 'plugin-body'
+        }
+        aria-label="Decision results"
+      >
         {state.kind === 'loading' && (
           <div className="plugin-centered">
             <Spinner label="Loading decisions..." />
@@ -208,6 +217,9 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
 
         {state.kind === 'loaded' && state.items.length === 0 && (
           <div className="plugin-centered">
+            <span className="plugin-empty-icon">
+              <DocumentEmptyIcon />
+            </span>
             {hasFilters ? (
               <>
                 <p className="plugin-subtitle">No decisions match these filters.</p>
@@ -230,54 +242,60 @@ export function DecisionListScreen({ projectId }: { projectId: string }) {
           </div>
         )}
 
-        {state.kind === 'loaded' &&
-          state.items.map((item) => (
-            <article key={item.id} className="plugin-card">
-              <div className="plugin-row">
-                <StatusBadge status={item.status} />
-                <span className="plugin-caption">{item.decidedAt.slice(0, 10)}</span>
-                <span className="plugin-caption">{item.links.length} links</span>
-              </div>
-              <button
-                type="button"
-                className="plugin-btn-link"
-                style={{ textAlign: 'left' }}
-                onClick={() =>
-                  navigate({ name: 'decision-detail', projectId, decisionId: item.id })
-                }
-              >
-                <span className="plugin-card-title">{item.title}</span>
-              </button>
-              {item.replacedBy && (
-                <p className="plugin-caption">
-                  Superseded by{' '}
-                  <button
-                    type="button"
-                    className="plugin-btn-link"
-                    onClick={() =>
-                      navigate({
-                        name: 'decision-detail',
-                        projectId,
-                        decisionId: item.replacedBy?.id ?? item.id,
-                      })
-                    }
-                  >
-                    {item.replacedBy.title}
-                  </button>
-                </p>
-              )}
-            </article>
-          ))}
+        {state.kind === 'loaded' && state.items.length > 0 && (
+          <div className="plugin-list">
+            {state.items.map((item) => (
+              <article key={item.id} className="plugin-list-item">
+                <div className="plugin-item-meta">
+                  <StatusBadge status={item.status} />
+                  <span className="plugin-caption">
+                    {item.decidedAt.slice(0, 10)} &middot; {item.links.length}{' '}
+                    {item.links.length === 1 ? 'link' : 'links'}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="plugin-item-title-btn"
+                  onClick={() =>
+                    navigate({ name: 'decision-detail', projectId, decisionId: item.id })
+                  }
+                >
+                  {item.title}
+                </button>
+                {item.replacedBy && (
+                  <p className="plugin-caption">
+                    Superseded by{' '}
+                    <button
+                      type="button"
+                      className="plugin-btn-link"
+                      onClick={() =>
+                        navigate({
+                          name: 'decision-detail',
+                          projectId,
+                          decisionId: item.replacedBy?.id ?? item.id,
+                        })
+                      }
+                    >
+                      {item.replacedBy.title}
+                    </button>
+                  </p>
+                )}
+              </article>
+            ))}
 
-        {state.kind === 'loaded' && state.nextCursor !== null && (
-          <button
-            type="button"
-            className="plugin-btn-secondary plugin-full-width"
-            disabled={loadingMore}
-            onClick={() => void fetchDecisions(state.nextCursor)}
-          >
-            {loadingMore ? 'Loading...' : 'Load more'}
-          </button>
+            {state.nextCursor !== null && (
+              <div className="plugin-projects-list-footer">
+                <button
+                  type="button"
+                  className="plugin-btn-secondary plugin-full-width"
+                  disabled={loadingMore}
+                  onClick={() => void fetchDecisions(state.nextCursor)}
+                >
+                  {loadingMore ? 'Loading...' : 'Load more'}
+                </button>
+              </div>
+            )}
+          </div>
         )}
       </section>
     </main>

@@ -9,14 +9,30 @@ export type TextFieldKey =
   | 'evidence'
   | 'constraints';
 
-export const TEXT_FIELDS: Array<{ key: TextFieldKey; label: string }> = [
-  { key: 'context', label: 'Context' },
-  { key: 'decisionMade', label: 'Decision made' },
-  { key: 'rationale', label: 'Rationale' },
-  { key: 'alternatives', label: 'Alternatives considered' },
-  { key: 'rejectionReason', label: 'Reason for rejection' },
-  { key: 'evidence', label: 'Supporting evidence' },
-  { key: 'constraints', label: 'Constraints and trade-offs' },
+export const TEXT_FIELDS: Array<{ key: TextFieldKey; label: string; placeholder: string }> = [
+  { key: 'context', label: 'Context', placeholder: 'Background and problem being solved...' },
+  { key: 'decisionMade', label: 'Decision made', placeholder: 'What was decided...' },
+  { key: 'rationale', label: 'Rationale', placeholder: 'Why this option was chosen...' },
+  {
+    key: 'alternatives',
+    label: 'Alternatives considered',
+    placeholder: 'Other approaches evaluated...',
+  },
+  {
+    key: 'rejectionReason',
+    label: 'Reason for rejection',
+    placeholder: 'Why alternatives were ruled out...',
+  },
+  {
+    key: 'evidence',
+    label: 'Supporting evidence',
+    placeholder: 'Research findings, metrics, or user feedback...',
+  },
+  {
+    key: 'constraints',
+    label: 'Constraints and trade-offs',
+    placeholder: 'Known limitations or follow-ups...',
+  },
 ];
 
 export const INITIAL_TEXT_VALUES: Record<TextFieldKey, string> = {
@@ -36,7 +52,9 @@ type Props = {
 
 export function DecisionTextFields({ values, onChange }: Props) {
   return (
-    <>
+    <div className="plugin-form-section">
+      <hr className="plugin-divider" />
+      <span className="plugin-section-heading">Reasoning &amp; details</span>
       {TEXT_FIELDS.map((f) => (
         <div key={f.key} className="plugin-field">
           <label htmlFor={`field-${f.key}`} className="plugin-label">
@@ -47,11 +65,12 @@ export function DecisionTextFields({ values, onChange }: Props) {
             rows={2}
             maxLength={5000}
             className="plugin-textarea"
+            placeholder={f.placeholder}
             value={values[f.key]}
             onChange={(e) => onChange(f.key, e.target.value)}
           />
         </div>
       ))}
-    </>
+    </div>
   );
 }

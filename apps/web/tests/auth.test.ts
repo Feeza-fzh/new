@@ -141,14 +141,16 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     expect(okRes.status).toBe(201);
 
     const setCookies = okRes.headers.getSetCookie().join(' | ');
-    expect(setCookies).toContain('ddl_session=');
+    // Signup does NOT create a session — user must explicitly Sign In before accessing the plugin.
+    expect(setCookies).toContain('ddl_session=;');
+    expect(setCookies).toContain('ddl_csrf=');
     expect(setCookies).toContain('SameSite=Lax');
-    expect(setCookies).toContain('HttpOnly');
 
     const db = await getTestDb();
     const user = await db.user.findUniqueOrThrow({ where: { email: 'designer@example.com' } });
     expect(user.passwordHash).toMatch(/^\$argon2id\$v=19\$/);
     expect(user.passwordHash).not.toContain('correct-horse-battery');
+    expect(await db.session.count({ where: { userId: user.id } })).toBe(0);
 
     const dupRes = await signupPost(
       jsonReq(
@@ -178,7 +180,7 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     expect(optRes.headers.get('Access-Control-Allow-Origin')).toBe('null');
     expect(optRes.headers.get('Access-Control-Allow-Credentials')).toBeNull();
 
-    // Sign up web user first.
+    // Sign up web user and explicitly sign in to obtain an active web session.
     const signupRes = await signupPost(
       jsonReq(
         'http://localhost/api/v1/auth/signup',
@@ -189,7 +191,19 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
         preLoginCsrfHeaders(),
       ),
     );
-    const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
+    expect(signupRes.status).toBe(201);
+    const loginRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'figma@example.com',
+          password: 'strong-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
+    );
+    expect(loginRes.status).toBe(200);
+    const { cookieHeader, csrfToken } = extractCookieJar(loginRes);
 
     // Plugin starts device auth.
     const startRes = await devicePost(
@@ -238,7 +252,7 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     );
     expect(noCsrf.status).toBe(403);
 
-    // Approve with valid web cookie + CSRF succeeds.
+    // Approve with valid web cookie + CSRF succeeds and clears ddl_device_code cookie.
     const approveRes = await deviceApprovePost(
       jsonReq(
         'http://localhost/api/v1/auth/device/approve',
@@ -247,6 +261,7 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
       ),
     );
     expect(approveRes.status).toBe(200);
+    expect(approveRes.headers.getSetCookie().join(' | ')).toContain('ddl_device_code=;');
 
     // Service poll 2 seconds later exchanges code ONCE for Bearer token.
     const futureNow = new Date(Date.now() + 3000);
@@ -303,7 +318,20 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     ).rejects.toThrow();
   });
 
-  it('AUTH-2, N-16, WEB-1: expired or denied device codes fail cleanly', async () => {
+  it('AUTH-2, N-16, WEB-1: expired or denied device codes fail cleanly and middleware hides code in HttpOnly cookie', async () => {
+    // Middleware intercepts GET /device?code=... -> sets 10m HttpOnly cookie and redirects to /device.
+    const deviceRedirect = middleware(
+      new NextRequest('http://localhost:3000/device?code=mrxmqunm'),
+    );
+    expect(deviceRedirect.status).toBe(307);
+    expect(deviceRedirect.headers.get('location')).toBe('http://localhost:3000/device');
+    const deviceCookie = deviceRedirect.cookies.get('ddl_device_code');
+    expect(deviceCookie?.value).toBe('MRXMQUNM');
+    const deviceSetCookie = deviceRedirect.headers.getSetCookie().join(' | ');
+    expect(deviceSetCookie).toContain('HttpOnly');
+    expect(deviceSetCookie).toContain('SameSite=lax');
+    expect(deviceSetCookie).toContain('Max-Age=600');
+
     const signupRes = await signupPost(
       jsonReq(
         'http://localhost/api/v1/auth/signup',
@@ -314,7 +342,18 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
         preLoginCsrfHeaders(),
       ),
     );
-    const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
+    expect(signupRes.status).toBe(201);
+    const loginRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'deny@example.com',
+          password: 'strong-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
+    );
+    const { cookieHeader, csrfToken } = extractCookieJar(loginRes);
 
     // Deny flow ends the code.
     const start1 = (await (
@@ -354,7 +393,18 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
         preLoginCsrfHeaders(),
       ),
     );
-    const { cookieHeader, csrfToken } = extractCookieJar(signupRes);
+    expect(signupRes.status).toBe(201);
+    const loginRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'reset@example.com',
+          password: 'old-password-10',
+        },
+        preLoginCsrfHeaders(),
+      ),
+    );
+    const { cookieHeader, csrfToken } = extractCookieJar(loginRes);
 
     const forgotRes = await forgotPost(
       jsonReq(
@@ -460,7 +510,7 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     );
     expect(signupNoCsrf.status).toBe(403);
 
-    // Signup with pre-login CSRF rotates to a new post-signup CSRF token.
+    // Signup with pre-login CSRF creates account without session and rotates CSRF.
     const signupRes = await signupPost(
       jsonReq(
         'http://localhost/api/v1/auth/signup',
@@ -472,8 +522,23 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
       ),
     );
     expect(signupRes.status).toBe(201);
-    const firstJar = extractCookieJar(signupRes);
-    expect(firstJar.csrfToken).not.toBe(preToken1);
+    const postSignupCsrf = extractCookieJar(signupRes).csrfToken;
+    expect(postSignupCsrf).not.toBe(preToken1);
+
+    // First login establishes the initial web session.
+    const firstLoginRes = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        {
+          email: 'csrf@example.com',
+          password: 'strong-password-10',
+        },
+        preLoginCsrfHeaders(postSignupCsrf),
+      ),
+    );
+    expect(firstLoginRes.status).toBe(200);
+    const firstJar = extractCookieJar(firstLoginRes);
+    expect(firstJar.csrfToken).not.toBe(postSignupCsrf);
 
     // Login without pre-login CSRF fails 403, and mismatched CSRF also fails 403.
     const loginNoCsrf = await loginPost(

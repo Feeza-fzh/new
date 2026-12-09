@@ -50,9 +50,11 @@ function getForgotSubmitLabel(options: {
 export function SignInForm({
   nextPath,
   initialResetToken,
+  justRegistered,
 }: {
   readonly nextPath?: string;
   readonly initialResetToken?: string;
+  readonly justRegistered?: boolean;
 }) {
   const { email, setEmail, resetSentAt, markResetSent, clearFlow } = useAuthFlow();
   const [mode, setMode] = useState<Mode>(initialResetToken ? 'reset' : 'login');
@@ -60,7 +62,9 @@ export function SignInForm({
   const [resetToken, setResetToken] = useState(initialResetToken ?? '');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(
+    justRegistered ? 'Account created. Sign In with your email and password.' : null,
+  );
   const [cooldown, setCooldown] = useState<number>(() => computeRemainingSeconds(resetSentAt));
   const emailInputRef = useRef<HTMLInputElement | null>(null);
 

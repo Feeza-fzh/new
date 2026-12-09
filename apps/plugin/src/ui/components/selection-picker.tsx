@@ -31,28 +31,27 @@ export function SelectionPicker({
     }, []),
   );
 
+  let selectionText = 'Select one or more nodes on the canvas to link.';
+  if (isDifferentFile) {
+    selectionText =
+      'Different file open. Relink this project or create a new project before adding Figma links.';
+  } else if (selected.length > 0) {
+    selectionText = selected.map((n) => n.nodeName || n.nodeId).join(', ');
+  }
+
   return (
-    <div className="plugin-card">
-      <div className="plugin-row">
+    <div className="plugin-surface-subtle">
+      <div className="plugin-row-between">
         <span className="plugin-label">Figma selection ({selected.length})</span>
         {isDifferentFile && <span className="plugin-badge-warn">Different file</span>}
       </div>
 
-      {isDifferentFile ? (
-        <p className="plugin-caption">
-          Different file open. Relink this project or create a new project before adding Figma
-          links.
-        </p>
-      ) : selected.length === 0 ? (
-        <p className="plugin-caption">Select one or more nodes on the canvas to link.</p>
-      ) : (
-        <p className="plugin-caption">{selected.map((n) => n.nodeName || n.nodeId).join(', ')}</p>
-      )}
+      <p className="plugin-caption">{selectionText}</p>
 
       <div>
         <button
           type="button"
-          className="plugin-btn-secondary"
+          className="plugin-btn-secondary plugin-btn-sm"
           disabled={disabled || isDifferentFile || selected.length === 0}
           onClick={() => onAttachSelection(selected)}
         >

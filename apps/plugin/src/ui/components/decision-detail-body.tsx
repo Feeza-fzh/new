@@ -3,6 +3,7 @@
 import type { DecisionDetailItem } from '../api/decision-types.js';
 import { sendToMain } from '../plugin-bridge.js';
 import { StatusBadge } from './status-badge.js';
+import { ExternalLinkIcon } from './ui-icons.js';
 
 const DETAIL_FIELDS: Array<{ key: keyof DecisionDetailItem; label: string }> = [
   { key: 'context', label: 'Context' },
@@ -23,56 +24,61 @@ export function DecisionDetailBody({
 }) {
   return (
     <>
-      <div className="plugin-row">
-        <StatusBadge status={decision.status} />
-        <span className="plugin-caption">{decision.decidedAt.slice(0, 10)}</span>
+      <div className="plugin-detail-header">
+        <div className="plugin-row-between">
+          <StatusBadge status={decision.status} />
+          <span className="plugin-caption">{decision.decidedAt.slice(0, 10)}</span>
+        </div>
+        <h1 className="plugin-title">{decision.title}</h1>
+
+        {decision.replacedBy && (
+          <p className="plugin-caption">
+            Superseded by{' '}
+            <button
+              type="button"
+              className="plugin-btn-link"
+              onClick={() => onOpenDecision(decision.replacedBy?.id ?? decision.id)}
+            >
+              {decision.replacedBy.title}
+            </button>
+          </p>
+        )}
+
+        {decision.replaces.length > 0 && (
+          <p className="plugin-caption">
+            Replaces: {decision.replaces.map((r) => r.title).join(', ')}
+          </p>
+        )}
       </div>
-      <h1 className="plugin-title">{decision.title}</h1>
-
-      {decision.replacedBy && (
-        <p className="plugin-caption">
-          Superseded by{' '}
-          <button
-            type="button"
-            className="plugin-btn-link"
-            onClick={() => onOpenDecision(decision.replacedBy?.id ?? decision.id)}
-          >
-            {decision.replacedBy.title}
-          </button>
-        </p>
-      )}
-
-      {decision.replaces.length > 0 && (
-        <p className="plugin-caption">
-          Replaces: {decision.replaces.map((r) => r.title).join(', ')}
-        </p>
-      )}
 
       {DETAIL_FIELDS.map(({ key, label }) => {
         const val = decision[key];
         if (typeof val !== 'string' || val.trim().length === 0) return null;
         return (
-          <div key={String(key)} className="plugin-field">
-            <span className="plugin-label">{label}</span>
+          <div key={String(key)} className="plugin-detail-section">
+            <span className="plugin-section-heading">{label}</span>
             <p className="plugin-pre">{val}</p>
           </div>
         );
       })}
 
       {Array.isArray(decision.evidenceLinks) && decision.evidenceLinks.length > 0 && (
-        <div className="plugin-field">
-          <span className="plugin-label">Evidence links</span>
-          {decision.evidenceLinks.map((ev, idx) => (
-            <button
-              key={`${ev.url}-${idx}`}
-              type="button"
-              className="plugin-btn-link"
-              style={{ textAlign: 'left' }}
-              onClick={() => sendToMain({ type: 'open:external', url: ev.url })}
-            >
-              {ev.label ? `${ev.label} (${ev.url})` : ev.url}
-            </button>
-          ))}
+        <div className="plugin-detail-section">
+          <span className="plugin-section-heading">Evidence links</span>
+          <div className="plugin-link-list">
+            {decision.evidenceLinks.map((ev, idx) => (
+              <div key={`${ev.url}-${idx}`} className="plugin-link-row">
+                <button
+                  type="button"
+                  className="plugin-btn-link plugin-evidence-link-btn"
+                  onClick={() => sendToMain({ type: 'open:external', url: ev.url })}
+                >
+                  <span>{ev.label ? `${ev.label} (${ev.url})` : ev.url}</span>
+                  <ExternalLinkIcon />
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </>

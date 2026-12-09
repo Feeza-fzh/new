@@ -3,7 +3,8 @@ import { SignupInput } from '@ddl/shared';
 import { errorResponse, jsonResponse, newRequestId, parseJsonBody } from '@/server/auth/http';
 import {
   assertValidCsrf,
-  buildWebAuthSetCookies,
+  buildClearAuthSetCookies,
+  buildRotatedCsrfSetCookie,
   extractWebSessionToken,
 } from '@/server/auth/session';
 import { enforceRateLimit, getClientIp } from '@/server/rate-limit';
@@ -21,10 +22,11 @@ export async function POST(request: Request): Promise<Response> {
     });
 
     const headers = new Headers();
-    // N-14: rotate session and CSRF tokens after signup to prevent session fixation.
-    for (const cookie of buildWebAuthSetCookies(result.rawToken)) {
+    // N-14: clear any stale session cookie and rotate CSRF for the required Sign In step.
+    for (const cookie of buildClearAuthSetCookies()) {
       headers.append('Set-Cookie', cookie);
     }
+    headers.append('Set-Cookie', buildRotatedCsrfSetCookie());
 
     return jsonResponse({ user: result.user }, { status: 201, requestId, headers });
   } catch (error) {

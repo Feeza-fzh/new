@@ -1,7 +1,7 @@
 // AUTH-2, WEB-1, N-14, N-16, N-19, N-20, N-22: POST /api/v1/auth/device/approve
 import { DeviceApproveInput } from '@ddl/shared';
 import { errorResponse, jsonResponse, newRequestId, parseJsonBody } from '@/server/auth/http';
-import { authenticateWebSession } from '@/server/auth/session';
+import { authenticateWebSession, buildClearDeviceCodeSetCookie } from '@/server/auth/session';
 import { enforceRateLimit } from '@/server/rate-limit';
 import { approveOrDenyDeviceCode } from '@/server/services/auth-service';
 
@@ -16,7 +16,9 @@ export async function POST(request: Request): Promise<Response> {
       userCode: input.userCode,
       action: input.action,
     });
-    return jsonResponse(result, { status: 200, requestId });
+    const headers = new Headers();
+    headers.append('Set-Cookie', buildClearDeviceCodeSetCookie());
+    return jsonResponse(result, { status: 200, requestId, headers });
   } catch (error) {
     return errorResponse(error, requestId, {
       route: '/api/v1/auth/device/approve',

@@ -6,7 +6,7 @@ import { SignInForm } from '../_components/sign-in-form';
 export default async function SignInPage({
   searchParams,
 }: {
-  readonly searchParams: Promise<{ next?: string; resetToken?: string }>;
+  readonly searchParams: Promise<{ next?: string; resetToken?: string; registered?: string }>;
 }) {
   const params = await searchParams;
   const user = await getCurrentWebUser();
@@ -14,5 +14,11 @@ export default async function SignInPage({
     redirect(resolveSafeNextPath(params.next, '/device'));
   }
 
-  return <SignInForm nextPath={params.next} initialResetToken={params.resetToken} />;
+  return (
+    <SignInForm
+      nextPath={params.next}
+      initialResetToken={params.resetToken}
+      justRegistered={params.registered === '1'}
+    />
+  );
 }

@@ -32,80 +32,91 @@ export function FigmaLinksSection({
   const [confirmRelinkId, setConfirmRelinkId] = useState<string | null>(null);
 
   return (
-    <>
+    <div className="plugin-detail-section">
       <hr className="plugin-divider" />
-      <span className="plugin-label">Figma references ({links.length})</span>
+      <span className="plugin-section-heading">Figma references ({links.length})</span>
 
-      {links.map((link) => {
-        const matchedNode = selectedNodes.find((n) => n.pageId === link.pageId);
-        const pageLabel = matchedNode?.pageName ?? `Page ${link.pageId}`;
-        const isMissing = missingLinkIds[link.id] === true;
+      {links.length > 0 && (
+        <div className="plugin-link-list">
+          {links.map((link) => {
+            const matchedNode = selectedNodes.find((n) => n.pageId === link.pageId);
+            const pageLabel = matchedNode?.pageName ?? `Page ${link.pageId}`;
+            const isMissing = missingLinkIds[link.id] === true;
 
-        return (
-          <div key={link.id} className="plugin-card">
-            <button
-              type="button"
-              className="plugin-btn-link plugin-row"
-              onClick={() => {
-                onNavigateLink(link);
-                sendToMain({ type: 'link:navigate', pageId: link.pageId, nodeId: link.nodeId });
-              }}
-            >
-              <NodeTypeIcon nodeType={link.nodeType} />
-              <span>{link.nodeName}</span>
-              <span className="plugin-caption">({pageLabel})</span>
-            </button>
-            {isMissing && <span className="plugin-badge-warn">Node not found</span>}
-
-            {confirmRelinkId === link.id ? (
-              <div className="plugin-row">
-                <span className="plugin-caption">
-                  Relink to {selectedNodes[0]?.nodeName ?? 'selected node'}?
-                </span>
-                <button
-                  type="button"
-                  className="plugin-btn-primary"
-                  disabled={busy || selectedNodes.length === 0}
-                  onClick={() => {
-                    onRelinkLink(link.id);
-                    setConfirmRelinkId(null);
-                  }}
-                >
-                  Confirm relink
-                </button>
-                <button
-                  type="button"
-                  className="plugin-btn-link"
-                  onClick={() => setConfirmRelinkId(null)}
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <div className="plugin-row">
-                {!isDifferentFile && (
+            return (
+              <div key={link.id} className="plugin-link-row">
+                <div className="plugin-row-between">
                   <button
                     type="button"
-                    className="plugin-btn-link"
-                    disabled={busy || selectedNodes.length === 0}
-                    onClick={() => setConfirmRelinkId(link.id)}
+                    className="plugin-item-title-btn plugin-row"
+                    style={{ fontSize: 'var(--plugin-typography-font-size-body)', minWidth: 0 }}
+                    onClick={() => {
+                      onNavigateLink(link);
+                      sendToMain({
+                        type: 'link:navigate',
+                        pageId: link.pageId,
+                        nodeId: link.nodeId,
+                      });
+                    }}
                   >
-                    Relink
+                    <NodeTypeIcon nodeType={link.nodeType} />
+                    <span>{link.nodeName}</span>
+                    <span className="plugin-caption">({pageLabel})</span>
                   </button>
+                  {isMissing && <span className="plugin-badge-warn">Node not found</span>}
+                </div>
+
+                {confirmRelinkId === link.id ? (
+                  <div className="plugin-row">
+                    <span className="plugin-caption">
+                      Relink to {selectedNodes[0]?.nodeName ?? 'selected node'}?
+                    </span>
+                    <button
+                      type="button"
+                      className="plugin-btn-primary plugin-btn-sm"
+                      disabled={busy || selectedNodes.length === 0}
+                      onClick={() => {
+                        onRelinkLink(link.id);
+                        setConfirmRelinkId(null);
+                      }}
+                    >
+                      Confirm relink
+                    </button>
+                    <button
+                      type="button"
+                      className="plugin-btn-ghost plugin-btn-sm"
+                      onClick={() => setConfirmRelinkId(null)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="plugin-item-actions">
+                    {!isDifferentFile && (
+                      <button
+                        type="button"
+                        className="plugin-btn-ghost plugin-btn-sm"
+                        disabled={busy || selectedNodes.length === 0}
+                        onClick={() => setConfirmRelinkId(link.id)}
+                      >
+                        Relink
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="plugin-btn-ghost-danger plugin-btn-sm"
+                      disabled={busy}
+                      onClick={() => onRemoveLink(link.id)}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 )}
-                <button
-                  type="button"
-                  className="plugin-btn-link-danger"
-                  disabled={busy}
-                  onClick={() => onRemoveLink(link.id)}
-                >
-                  Remove
-                </button>
               </div>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      )}
 
       <SelectionPicker
         isDifferentFile={isDifferentFile}
@@ -113,6 +124,6 @@ export function FigmaLinksSection({
         actionLabel="Add selected nodes"
         onAttachSelection={onAddLinks}
       />
-    </>
+    </div>
   );
 }

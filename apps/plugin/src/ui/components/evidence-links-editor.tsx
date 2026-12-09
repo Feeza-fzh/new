@@ -37,25 +37,32 @@ export function EvidenceLinksEditor({ items, onChange, fieldError }: Props) {
   };
 
   return (
-    <div className="plugin-field">
-      <span className="plugin-label">
+    <div className="plugin-form-section">
+      <hr className="plugin-divider" />
+      <span className="plugin-section-heading">
         Evidence links ({items.length}/{MAX_EVIDENCE_LINKS})
       </span>
-      {items.map((link, index) => (
-        <div key={`${link.url}-${index}`} className="plugin-row">
-          <span className="plugin-caption" style={{ flex: 1 }}>
-            {link.label ? `${link.label}: ` : ''}
-            {link.url}
-          </span>
-          <button
-            type="button"
-            className="plugin-btn-link-danger"
-            onClick={() => onChange(items.filter((_, i) => i !== index))}
-          >
-            Remove
-          </button>
+      {items.length > 0 && (
+        <div className="plugin-link-list">
+          {items.map((link, index) => (
+            <div key={`${link.url}-${index}`} className="plugin-link-row">
+              <div className="plugin-row-between">
+                <span className="plugin-caption" style={{ minWidth: 0, wordBreak: 'break-all' }}>
+                  {link.label ? `${link.label}: ` : ''}
+                  {link.url}
+                </span>
+                <button
+                  type="button"
+                  className="plugin-btn-ghost-danger plugin-btn-sm"
+                  onClick={() => onChange(items.filter((_, i) => i !== index))}
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+          ))}
         </div>
-      ))}
+      )}
 
       {items.length < MAX_EVIDENCE_LINKS && (
         <div className="plugin-field">

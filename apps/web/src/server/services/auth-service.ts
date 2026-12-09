@@ -44,14 +44,15 @@ function toUserSummary(user: User): AuthUserSummary {
 }
 
 /**
- * AUTH-1, N-13: Create account with argon2id hash + initial web session.
+ * AUTH-1, N-13: Create account with argon2id hash.
+ * Does not create a session — the user must explicitly Sign In before accessing the plugin.
  * Revokes any pre-existing session cookie token to prevent session fixation.
  */
 export async function signupUser(options: {
   email: string;
   password: string;
   previousSessionToken?: string | null;
-}): Promise<{ user: AuthUserSummary; rawToken: string; expiresAt: Date }> {
+}): Promise<{ user: AuthUserSummary }> {
   const email = options.email.trim().toLowerCase();
   const passwordHash = await hashPassword(options.password);
 
@@ -69,12 +70,9 @@ export async function signupUser(options: {
           passwordHash,
         },
       });
-      const session = await createSessionRecord(tx, { userId: user.id, kind: 'WEB' });
       logger.info({ userId: user.id, message: 'User account created' });
       return {
         user: toUserSummary(user),
-        rawToken: session.rawToken,
-        expiresAt: session.expiresAt,
       };
     });
   } catch (error) {

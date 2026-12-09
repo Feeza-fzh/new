@@ -16,6 +16,7 @@ const SESSION_TTL_SECONDS = SESSION_TTL_DAYS * 24 * 60 * 60;
 
 export const SESSION_COOKIE_NAME = 'ddl_session';
 export const CSRF_COOKIE_NAME = 'ddl_csrf';
+export const DEVICE_CODE_COOKIE_NAME = 'ddl_device_code';
 export const CSRF_HEADER_NAME = 'x-csrf-token';
 
 export type AuthenticatedActor = {
@@ -253,4 +254,20 @@ export function buildRotatedCsrfSetCookie(): string {
 export function buildClearAuthSetCookies(): string[] {
   const cookies = getWebCookieConfig();
   return [serializeCookie(cookies.session, '', 0), serializeCookie(cookies.csrf, '', 0)];
+}
+
+export function buildClearDeviceCodeSetCookie(): string {
+  const isProd = config().NODE_ENV === 'production';
+  return serializeCookie(
+    {
+      name: DEVICE_CODE_COOKIE_NAME,
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: isProd,
+      path: '/',
+      maxAge: 0,
+    },
+    '',
+    0,
+  );
 }

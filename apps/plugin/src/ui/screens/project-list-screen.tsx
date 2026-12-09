@@ -8,6 +8,7 @@ import { useRouter } from '../App.js';
 import { apiDelete, apiGet, formatApiError } from '../api/client.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Spinner } from '../components/spinner.js';
+import { FolderEmptyIcon } from '../components/ui-icons.js';
 import { ViewToggle, type ProjectViewMode } from '../components/view-toggle.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { usePluginMessage } from '../hooks/use-plugin-message.js';
@@ -129,13 +130,23 @@ export function ProjectListScreen() {
         </div>
       </header>
 
-      <section className="plugin-body" aria-label="Projects list">
+      <section
+        className={
+          state.projects.length > 0 && viewMode === 'list'
+            ? 'plugin-body plugin-body-flush'
+            : 'plugin-body'
+        }
+        aria-label="Projects list"
+      >
         {state.projects.length === 0 ? (
           <div
             className={
               viewMode === 'grid' ? 'plugin-projects-empty-grid' : 'plugin-projects-empty-list'
             }
           >
+            <span className="plugin-empty-icon">
+              <FolderEmptyIcon />
+            </span>
             <p className="plugin-subtitle">No projects yet</p>
             <button
               type="button"
@@ -154,24 +165,36 @@ export function ProjectListScreen() {
                 project.figmaFileKey !== currentFileKey;
 
               return (
-                <article key={project.id} className="plugin-card">
-                  <div className="plugin-card-title">{project.name}</div>
-                  {isDifferentFile && <span className="plugin-badge-warn">Different file</span>}
-                  <p className="plugin-caption">
-                    {PROJECT_TYPE_LABELS[project.type]} &middot; {project.decisionCount} decisions
-                  </p>
-                  {project.description && <p className="plugin-subtitle">{project.description}</p>}
-                  <div className="plugin-row">
+                <article
+                  key={project.id}
+                  className={viewMode === 'grid' ? 'plugin-card' : 'plugin-list-item'}
+                >
+                  <div className="plugin-item-meta">
                     <button
                       type="button"
-                      className="plugin-btn-primary"
+                      className="plugin-item-title-btn"
+                      onClick={() => navigate({ name: 'decision-list', projectId: project.id })}
+                    >
+                      {project.name}
+                    </button>
+                    {isDifferentFile && <span className="plugin-badge-warn">Different file</span>}
+                  </div>
+                  <p className="plugin-caption">
+                    {PROJECT_TYPE_LABELS[project.type]} &middot; {project.decisionCount}{' '}
+                    {project.decisionCount === 1 ? 'decision' : 'decisions'}
+                  </p>
+                  {project.description && <p className="plugin-subtitle">{project.description}</p>}
+                  <div className="plugin-item-actions">
+                    <button
+                      type="button"
+                      className="plugin-btn-secondary plugin-btn-sm"
                       onClick={() => navigate({ name: 'decision-list', projectId: project.id })}
                     >
                       Open
                     </button>
                     <button
                       type="button"
-                      className="plugin-btn-link"
+                      className="plugin-btn-ghost plugin-btn-sm"
                       onClick={() => navigate({ name: 'project-edit', projectId: project.id })}
                     >
                       Edit
@@ -179,7 +202,7 @@ export function ProjectListScreen() {
                     {isDifferentFile && (
                       <button
                         type="button"
-                        className="plugin-btn-link"
+                        className="plugin-btn-ghost plugin-btn-sm"
                         onClick={() => navigate({ name: 'project-relink', projectId: project.id })}
                       >
                         Relink
@@ -187,7 +210,7 @@ export function ProjectListScreen() {
                     )}
                     <button
                       type="button"
-                      className="plugin-btn-link-danger"
+                      className="plugin-btn-ghost-danger plugin-btn-sm"
                       onClick={() => {
                         setDeleteError(null);
                         setConfirmDelete({
@@ -203,13 +226,25 @@ export function ProjectListScreen() {
                 </article>
               );
             })}
-            <button
-              type="button"
-              className={viewMode === 'grid' ? 'plugin-new-project-grid-btn' : 'plugin-btn-primary'}
-              onClick={() => navigate({ name: 'project-create' })}
-            >
-              + New Project
-            </button>
+            {viewMode === 'grid' ? (
+              <button
+                type="button"
+                className="plugin-new-project-grid-btn"
+                onClick={() => navigate({ name: 'project-create' })}
+              >
+                + New Project
+              </button>
+            ) : (
+              <div className="plugin-projects-list-footer">
+                <button
+                  type="button"
+                  className="plugin-btn-primary plugin-full-width"
+                  onClick={() => navigate({ name: 'project-create' })}
+                >
+                  + New Project
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
@@ -236,7 +271,7 @@ export function ProjectListScreen() {
               onChange={(e) => setConfirmDelete({ ...confirmDelete, input: e.target.value })}
               placeholder={confirmDelete.projectName}
             />
-            <div className="plugin-row">
+            <div className="plugin-modal-actions">
               <button
                 type="button"
                 className="plugin-btn-secondary"

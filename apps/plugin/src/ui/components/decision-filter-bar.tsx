@@ -1,7 +1,8 @@
-// decision-filter-bar.tsx – search, status chips, date range, and sort order controls (LOG-1..LOG-4, PRJ-2).
+// decision-filter-bar.tsx – compact search, status chips, date range, and sort controls (LOG-1..LOG-4, PRJ-2).
 
 import type { FormEvent } from 'react';
 import type { DecisionStatus } from '@ddl/shared';
+import { SearchIcon, SortIcon } from './ui-icons.js';
 
 const ALL_STATUSES: Array<{ value: DecisionStatus; label: string }> = [
   { value: 'PROPOSED', label: 'Proposed' },
@@ -33,24 +34,32 @@ export function DecisionFilterBar(props: Props) {
   return (
     <section className="plugin-toolbar" aria-label="Search and filters">
       {props.isDifferentFile && (
-        <div className="plugin-row">
+        <div className="plugin-row-between">
           <span className="plugin-badge-warn">Different file</span>
-          <button type="button" className="plugin-btn-link" onClick={props.onRelinkProject}>
+          <button
+            type="button"
+            className="plugin-btn-ghost plugin-btn-sm"
+            onClick={props.onRelinkProject}
+          >
             Relink project
           </button>
         </div>
       )}
 
       <form className="plugin-row" onSubmit={props.onSearchSubmit}>
-        <input
-          type="search"
-          aria-label="Search decisions"
-          className="plugin-input"
-          style={{ flex: 1 }}
-          placeholder="Search decisions..."
-          value={props.searchInput}
-          onChange={(e) => props.onSearchInputChange(e.target.value)}
-        />
+        <div className="plugin-search-wrap">
+          <span className="plugin-search-icon">
+            <SearchIcon />
+          </span>
+          <input
+            type="search"
+            aria-label="Search decisions"
+            className="plugin-input plugin-search-input"
+            placeholder="Search decisions..."
+            value={props.searchInput}
+            onChange={(e) => props.onSearchInputChange(e.target.value)}
+          />
+        </div>
         <button type="submit" className="plugin-btn-secondary">
           Search
         </button>
@@ -73,12 +82,11 @@ export function DecisionFilterBar(props: Props) {
         })}
       </div>
 
-      <div className="plugin-row">
+      <div className="plugin-date-grid">
         <input
           type="date"
           aria-label="From date"
           className="plugin-input"
-          style={{ flex: 1 }}
           value={props.fromDate}
           onChange={(e) => props.onFromDateChange(e.target.value)}
         />
@@ -86,25 +94,37 @@ export function DecisionFilterBar(props: Props) {
           type="date"
           aria-label="To date"
           className="plugin-input"
-          style={{ flex: 1 }}
           value={props.toDate}
           onChange={(e) => props.onToDateChange(e.target.value)}
         />
-        <button type="button" className="plugin-btn-link" onClick={props.onToggleOrder}>
-          {props.order === 'desc' ? 'Newest first' : 'Oldest first'}
-        </button>
       </div>
 
-      {props.totalCount !== null && (
-        <div className="plugin-row">
-          <span className="plugin-caption">{props.totalCount} decisions</span>
+      <div className="plugin-row-between">
+        <span className="plugin-caption">
+          {props.totalCount !== null
+            ? `${props.totalCount} ${props.totalCount === 1 ? 'decision' : 'decisions'}`
+            : ''}
+        </span>
+        <div className="plugin-header-actions">
           {props.hasFilters && (
-            <button type="button" className="plugin-btn-link" onClick={props.onClearFilters}>
+            <button
+              type="button"
+              className="plugin-btn-ghost plugin-btn-sm"
+              onClick={props.onClearFilters}
+            >
               Clear filters
             </button>
           )}
+          <button
+            type="button"
+            className="plugin-btn-ghost plugin-btn-sm"
+            onClick={props.onToggleOrder}
+          >
+            <SortIcon />
+            {props.order === 'desc' ? 'Newest first' : 'Oldest first'}
+          </button>
         </div>
-      )}
+      </div>
     </section>
   );
 }

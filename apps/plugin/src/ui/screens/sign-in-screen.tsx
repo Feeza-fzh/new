@@ -7,6 +7,7 @@ import type { DevicePollResponse, DeviceStartResponse } from '@ddl/shared';
 import { apiPost, formatApiError } from '../api/client.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { Spinner } from '../components/spinner.js';
+import { BrandMarkIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { sendToMain } from '../plugin-bridge.js';
 
@@ -110,15 +111,19 @@ export function SignInScreen() {
     return (
       <main className="plugin-shell">
         <div className="plugin-centered">
-          <h1 className="plugin-title">Sign in to Design Decision Log</h1>
-          <p className="plugin-subtitle">Sign in on the web to connect your Figma plugin.</p>
-          <button
-            type="button"
-            className="plugin-btn-primary plugin-full-width"
-            onClick={() => void startLoginFlow()}
-          >
-            Log in
-          </button>
+          <div className="plugin-signin-box">
+            <span className="plugin-brand-mark">
+              <BrandMarkIcon />
+            </span>
+            <h1 className="plugin-title">Sign in to Design Decision Log</h1>
+            <button
+              type="button"
+              className="plugin-btn-primary plugin-full-width"
+              onClick={() => void startLoginFlow()}
+            >
+              Log in
+            </button>
+          </div>
         </div>
       </main>
     );

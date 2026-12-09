@@ -32,7 +32,7 @@ type Props = {
 
 export function DecisionStatusFields(props: Props) {
   return (
-    <>
+    <div className="plugin-form-section">
       <div className="plugin-field">
         <label htmlFor="decision-title" className="plugin-label">
           Title
@@ -42,6 +42,7 @@ export function DecisionStatusFields(props: Props) {
           type="text"
           maxLength={120}
           className="plugin-input"
+          placeholder="e.g. Use bottom sheet for mobile filters"
           value={props.title}
           onChange={(e) => props.onTitleChange(e.target.value)}
         />
@@ -50,8 +51,8 @@ export function DecisionStatusFields(props: Props) {
         )}
       </div>
 
-      <div className="plugin-row">
-        <div className="plugin-field" style={{ flex: 1 }}>
+      <div className="plugin-date-grid">
+        <div className="plugin-field">
           <label htmlFor="decision-status" className="plugin-label">
             Status
           </label>
@@ -68,7 +69,7 @@ export function DecisionStatusFields(props: Props) {
             ))}
           </select>
         </div>
-        <div className="plugin-field" style={{ flex: 1 }}>
+        <div className="plugin-field">
           <label htmlFor="decision-date" className="plugin-label">
             Date
           </label>
@@ -98,6 +99,7 @@ export function DecisionStatusFields(props: Props) {
             rows={2}
             maxLength={1000}
             className="plugin-textarea"
+            placeholder="Explain why the status is changing..."
             value={props.statusReason}
             onChange={(e) => props.onStatusReasonChange(e.target.value)}
           />
@@ -114,22 +116,31 @@ export function DecisionStatusFields(props: Props) {
             actionLabel="Link selected nodes"
             onAttachSelection={props.onAttachNodes}
           />
-          {props.links.map((l) => (
-            <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-row">
-              <span className="plugin-caption" style={{ flex: 1 }}>
-                {l.nodeName} ({l.nodeType})
-              </span>
-              <button
-                type="button"
-                className="plugin-btn-link-danger"
-                onClick={() => props.onRemoveLink(l.nodeId)}
-              >
-                Remove
-              </button>
+          {props.links.length > 0 && (
+            <div className="plugin-link-list">
+              {props.links.map((l) => (
+                <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-link-row">
+                  <div className="plugin-row-between">
+                    <span
+                      className="plugin-caption"
+                      style={{ minWidth: 0, wordBreak: 'break-word' }}
+                    >
+                      {l.nodeName} ({l.nodeType})
+                    </span>
+                    <button
+                      type="button"
+                      className="plugin-btn-ghost-danger plugin-btn-sm"
+                      onClick={() => props.onRemoveLink(l.nodeId)}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              ))}
             </div>
-          ))}
+          )}
         </div>
       )}
-    </>
+    </div>
   );
 }

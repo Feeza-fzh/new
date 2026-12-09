@@ -29,6 +29,7 @@ import {
 import { ErrorBanner } from '../components/error-banner.js';
 import { EvidenceLinksEditor } from '../components/evidence-links-editor.js';
 import { Spinner } from '../components/spinner.js';
+import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { useDecisionDraft, type DecisionDraftData } from '../hooks/use-decision-draft.js';
 import { usePluginMessage } from '../hooks/use-plugin-message.js';
@@ -269,22 +270,33 @@ export function DecisionFormScreen(props: Props) {
   return (
     <form className="plugin-shell" onSubmit={(e) => void submitForm(e)}>
       <header className="plugin-header">
-        <h1 className="plugin-title">{isCreate ? 'New decision' : 'Edit decision'}</h1>
-        <div className="plugin-row">
-          {isCreate && draftRestored && (
-            <button type="button" className="plugin-btn-link-danger" onClick={handleDiscardDraft}>
-              Discard draft
-            </button>
-          )}
-          <button type="button" className="plugin-btn-link" onClick={() => navigate(backTarget)}>
+        <div className="plugin-header-left">
+          <button
+            type="button"
+            className="plugin-btn-ghost plugin-back-btn"
+            onClick={() => navigate(backTarget)}
+          >
+            <ChevronLeftIcon />
             Back
           </button>
+          <h1 className="plugin-title">{isCreate ? 'New decision' : 'Edit decision'}</h1>
         </div>
       </header>
 
       <section className="plugin-body">
         {formError !== null && <ErrorBanner message={formError} />}
-        {isCreate && draftRestored && <p className="plugin-caption">Draft restored.</p>}
+        {isCreate && draftRestored && (
+          <div className="plugin-draft-bar">
+            <span>Draft restored.</span>
+            <button
+              type="button"
+              className="plugin-btn-ghost-danger plugin-btn-sm"
+              onClick={handleDiscardDraft}
+            >
+              Discard draft
+            </button>
+          </div>
+        )}
 
         <DecisionStatusFields
           isCreate={isCreate}
