@@ -498,9 +498,12 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     const { rawToken } = await createSessionRecord(db, { userId: user.id, kind: 'PLUGIN' });
 
     // 1) Legacy project with figmaFileKey = null but a decision linked to 'legacy-file-1' is still found by fileKey.
-    const legacyProject = await createProject({
-      userId: user.id,
-      name: 'Legacy Project',
+    const legacyProject = await db.project.create({
+      data: {
+        userId: user.id,
+        name: 'Legacy Project',
+        figmaFileKey: null,
+      },
     });
     const legacyDecision = await createDecision({
       userId: user.id,
