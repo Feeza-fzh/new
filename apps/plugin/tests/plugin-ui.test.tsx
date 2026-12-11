@@ -680,7 +680,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2000);
     });
-    expect(mounted.container.textContent).toContain('Temporary error');
+    expect(mounted.container.textContent).toContain('Something went wrong.');
     expect(buttonByText(mounted.container, 'Retry')).toBeTruthy();
 
     // Retry succeeds with 0 decisions -> lands on FirstDecisionScreen for File B.
