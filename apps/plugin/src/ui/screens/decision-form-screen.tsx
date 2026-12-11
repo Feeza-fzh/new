@@ -170,11 +170,14 @@ export function DecisionFormScreen(props: Props) {
   const [evidenceLinks, setEvidenceLinks] = useState<EvidenceLink[]>([]);
   const [links, setLinks] = useState<EditableFrameLink[]>([]);
 
-  const autoLinkedRef = useRef(false);
+  const selectionSig = selectedNodes.map((n) => n.nodeId).join(',');
+  const selectionSigRef = useRef(selectionSig);
+  selectionSigRef.current = selectionSig;
+  const syncedSelectionSigRef = useRef<string | null>(null);
 
   const handleRestoreDraft = useCallback(
     (d: DecisionDraftData) => {
-      autoLinkedRef.current = true;
+      syncedSelectionSigRef.current = selectionSigRef.current;
       setTitle(d.title);
       setTextValues({
         context: d.context,
@@ -203,14 +206,46 @@ export function DecisionFormScreen(props: Props) {
     onRestore: handleRestoreDraft,
   });
 
-  // Auto-prepopulate selected frame(s) on create when opening with an active canvas selection.
+  const handleAttachNodes = useCallback(
+    (nodes: SelectionNodeItem[]) => {
+      if (!fileKey || nodes.length === 0) return;
+      setFieldErrors((prev) => {
+        if (!prev['links']) return prev;
+        const next = { ...prev };
+        delete next['links'];
+        return next;
+      });
+      setLinks((prev) => {
+        const next = [...prev];
+        const existing = new Set(prev.map((l) => `${l.fileKey}\0${l.nodeId}`));
+        for (const n of nodes) {
+          if (next.length >= 20) break;
+          const key = `${fileKey}\0${n.nodeId}`;
+          if (existing.has(key)) continue;
+          existing.add(key);
+          next.push({
+            fileKey,
+            pageId: n.pageId,
+            nodeId: n.nodeId,
+            nodeName: n.nodeName.slice(0, 200),
+            nodeType: n.nodeType,
+          });
+        }
+        return next;
+      });
+    },
+    [fileKey],
+  );
+
+  // Automatically link frames selected on the Figma canvas while creating a decision.
   useEffect(() => {
-    if (!isCreate || !draftLoaded || autoLinkedRef.current) return;
-    if (fileKey && selectedNodes.length > 0 && links.length === 0) {
-      autoLinkedRef.current = true;
-      setLinks(toFigmaLinks(fileKey, selectedNodes));
+    if (!isCreate || !draftLoaded || !fileKey) return;
+    if (syncedSelectionSigRef.current === selectionSig) return;
+    syncedSelectionSigRef.current = selectionSig;
+    if (selectedNodes.length > 0) {
+      handleAttachNodes(selectedNodes);
     }
-  }, [isCreate, draftLoaded, fileKey, selectedNodes, links.length]);
+  }, [isCreate, draftLoaded, fileKey, selectionSig, selectedNodes, handleAttachNodes]);
 
   useEffect(() => {
     if (!isCreate || !draftLoaded) return;
@@ -270,55 +305,29 @@ export function DecisionFormScreen(props: Props) {
   const needsStatusReason =
     !isCreate && status !== originalStatus && (status === 'REVISITED' || status === 'SUPERSEDED');
 
-  const handleAttachNodes = (nodes: SelectionNodeItem[]) => {
-    if (!fileKey) return;
-    autoLinkedRef.current = true;
-    setFieldErrors((prev) => {
-      if (!prev['links']) return prev;
-      const next = { ...prev };
-      delete next['links'];
-      return next;
-    });
-    setLinks((prev) => {
-      const next = [...prev];
-      const existing = new Set(prev.map((l) => `${l.fileKey}\0${l.nodeId}`));
-      for (const n of nodes) {
-        if (next.length >= 20) break;
-        const key = `${fileKey}\0${n.nodeId}`;
-        if (existing.has(key)) continue;
-        existing.add(key);
-        next.push({
-          fileKey,
-          pageId: n.pageId,
-          nodeId: n.nodeId,
-          nodeName: n.nodeName.slice(0, 200),
-          nodeType: n.nodeType,
-        });
-      }
-      return next;
-    });
-  };
-
-  const handleReplaceLink = (targetNodeId: string, replacement: SelectionNodeItem) => {
-    if (!fileKey) return;
-    setLinks((prev) => {
-      if (prev.some((l) => l.nodeId === replacement.nodeId && l.nodeId !== targetNodeId)) {
-        return prev;
-      }
-      return prev.map((l) =>
-        l.nodeId === targetNodeId
-          ? {
-              existingLinkId: l.existingLinkId,
-              fileKey,
-              pageId: replacement.pageId,
-              nodeId: replacement.nodeId,
-              nodeName: replacement.nodeName.slice(0, 200),
-              nodeType: replacement.nodeType,
-            }
-          : l,
-      );
-    });
-  };
+  const handleReplaceLink = useCallback(
+    (targetNodeId: string, replacement: SelectionNodeItem) => {
+      if (!fileKey) return;
+      setLinks((prev) => {
+        if (prev.some((l) => l.nodeId === replacement.nodeId && l.nodeId !== targetNodeId)) {
+          return prev;
+        }
+        return prev.map((l) =>
+          l.nodeId === targetNodeId
+            ? {
+                existingLinkId: l.existingLinkId,
+                fileKey,
+                pageId: replacement.pageId,
+                nodeId: replacement.nodeId,
+                nodeName: replacement.nodeName.slice(0, 200),
+                nodeType: replacement.nodeType,
+              }
+            : l,
+        );
+      });
+    },
+    [fileKey],
+  );
 
   const handleDiscardDraft = () => {
     clearDraft();

@@ -326,7 +326,13 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       'Select at least one frame from this Figma file.',
     );
 
-    // Live selection links selected frame (FIG-1, FIG-2).
+    // No manual frame dropdown or "Link selected frame(s)" button exists; selecting on canvas links automatically.
+    expect(
+      mounted.container.querySelector('[aria-label="Choose a frame from this Figma file"]'),
+    ).toBeNull();
+    expect(buttonByText(mounted.container, 'Link selected frame(s)')).toBeUndefined();
+
+    // Selecting a frame on the canvas automatically links it into the form (FIG-1, FIG-2).
     await act(async () => {
       dispatchMainMessage({
         type: 'selection:changed',
@@ -341,10 +347,7 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
         ],
       });
     });
-    expect(mounted.container.textContent).toContain('Figma selection (1)');
-    await act(async () => {
-      buttonByText(mounted.container, 'Link selected frame(s)')?.click();
-    });
+    expect(mounted.container.textContent).toContain('Card Frame (FRAME)');
 
     // DEC-4: reject non-http URL, accept https URL.
     const evUrl = mounted.container.querySelector(
@@ -445,7 +448,8 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
     await act(async () => {
       buttonByText(mounted.container, 'Save decision')?.click();
     });
-    expect(mounted.container.textContent).toContain('STATUS_CHANGED');
+    expect(mounted.container.textContent).toContain('Revisited');
+    expect(mounted.container.textContent).not.toContain('Revision history');
 
     // Re-open Edit on the now-REVISITED decision: no reason field required when status stays REVISITED,
     // and user can change the associated frame right inside Edit mode without removing it.
@@ -462,13 +466,22 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
     await act(async () => {
       buttonByText(mounted.container, 'Change frame')?.click();
     });
-    const replaceSelect = mounted.container.querySelector(
-      '[aria-label="Replace frame New Card"]',
-    ) as HTMLSelectElement;
-    expect(replaceSelect).not.toBeNull();
+    expect(mounted.container.querySelector('[aria-label="Replace frame New Card"]')).toBeNull();
     await act(async () => {
-      setFieldValue(replaceSelect, '10:2');
+      dispatchMainMessage({
+        type: 'selection:changed',
+        nodes: [
+          {
+            nodeId: '10:2',
+            nodeName: 'Order Summary',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Checkout Page',
+          },
+        ],
+      });
     });
+    expect(mounted.container.textContent).toContain('Order Summary (FRAME)');
     await act(async () => {
       buttonByText(mounted.container, 'Save decision')?.click();
     });

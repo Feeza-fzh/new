@@ -14,7 +14,6 @@ import {
 import { DecisionDetailBody } from '../components/decision-detail-body.js';
 import { ErrorBanner } from '../components/error-banner.js';
 import { FigmaLinksSection } from '../components/figma-links-section.js';
-import { RevisionHistorySection } from '../components/revision-history-section.js';
 import { Spinner } from '../components/spinner.js';
 import { ChevronLeftIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
@@ -213,8 +212,6 @@ export function DecisionDetailScreen({ decisionId }: { decisionId: string }) {
           onRelinkLink={(linkId, replacement) => void handleRelinkLink(linkId, replacement)}
           onRemoveLink={(linkId) => void handleRemoveLink(linkId)}
         />
-
-        <RevisionHistorySection revisions={decision.revisions} />
       </section>
 
       {confirmDelete && (

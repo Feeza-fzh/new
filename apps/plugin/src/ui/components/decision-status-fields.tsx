@@ -1,11 +1,10 @@
-// decision-status-fields.tsx – title, status, date, status reason, and required Figma frame association (DEC-1, STA-1..2,5, FIG-2).
+// decision-status-fields.tsx – title, status, date, status reason, and automatic canvas frame linking (DEC-1, STA-1..2,5, FIG-2).
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DecisionStatus, type FigmaLinkInput } from '@ddl/shared';
 import type { SelectionNodeItem } from '../api/decision-types.js';
 import { useFigmaFile } from '../hooks/use-figma-file.js';
 import { NodeTypeIcon } from './node-type-icon.js';
-import { SelectionPicker } from './selection-picker.js';
 
 export type EditableFrameLink = FigmaLinkInput & {
   existingLinkId?: string;
@@ -38,12 +37,43 @@ type Props = {
 };
 
 export function DecisionStatusFields(props: Props) {
-  const { selectedNodes, availableFrames } = useFigmaFile();
+  const { selectedNodes } = useFigmaFile();
   const [changingNodeId, setChangingNodeId] = useState<string | null>(null);
+  const [addingInEdit, setAddingInEdit] = useState(false);
+
+  const selectionSig = selectedNodes.map((n) => n.nodeId).join(',');
+  const changeStartSigRef = useRef(selectionSig);
+  const addStartSigRef = useRef(selectionSig);
 
   const linkedNodeIds = props.links.map((l) => l.nodeId);
   const canRemoveLinks = props.isCreate || props.links.length > 1;
   const primaryCanvasFrame = selectedNodes[0] ?? null;
+
+  // In edit mode, selecting a new frame on canvas automatically replaces the frame being changed.
+  useEffect(() => {
+    if (changingNodeId === null || selectionSig === changeStartSigRef.current) {
+      return;
+    }
+    const nextFrame = selectedNodes.find(
+      (n) => n.nodeId !== changingNodeId && !linkedNodeIds.includes(n.nodeId),
+    );
+    if (nextFrame) {
+      props.onReplaceLink(changingNodeId, nextFrame);
+      setChangingNodeId(null);
+    }
+  }, [changingNodeId, selectionSig, selectedNodes, linkedNodeIds, props]);
+
+  // In edit mode, when "Add frame" is active, selecting a frame on canvas automatically links it.
+  useEffect(() => {
+    if (!addingInEdit || selectionSig === addStartSigRef.current) {
+      return;
+    }
+    const freshFrames = selectedNodes.filter((n) => !linkedNodeIds.includes(n.nodeId));
+    if (freshFrames.length > 0) {
+      props.onAttachNodes(freshFrames);
+      setAddingInEdit(false);
+    }
+  }, [addingInEdit, selectionSig, selectedNodes, linkedNodeIds, props]);
 
   return (
     <div className="plugin-form-section">
@@ -124,15 +154,27 @@ export function DecisionStatusFields(props: Props) {
       )}
 
       <div className="plugin-field">
-        <span className="plugin-label">Linked frame(s)</span>
+        <div className="plugin-row-between">
+          <span className="plugin-label">Linked frame(s)</span>
+          {!props.isCreate && (
+            <button
+              type="button"
+              className="plugin-btn-ghost plugin-btn-sm"
+              onClick={() => {
+                setChangingNodeId(null);
+                addStartSigRef.current = selectionSig;
+                setAddingInEdit((prev) => !prev);
+              }}
+            >
+              {addingInEdit ? 'Cancel' : '+ Add frame'}
+            </button>
+          )}
+        </div>
 
         {props.links.length > 0 ? (
           <div className="plugin-link-list">
             {props.links.map((l) => {
               const isChanging = changingNodeId === l.nodeId;
-              const replacementOptions = availableFrames.filter(
-                (f) => f.nodeId === l.nodeId || !linkedNodeIds.includes(f.nodeId),
-              );
               const canUseCanvasReplacement =
                 primaryCanvasFrame !== null &&
                 primaryCanvasFrame.nodeId !== l.nodeId &&
@@ -161,9 +203,13 @@ export function DecisionStatusFields(props: Props) {
                         <button
                           type="button"
                           className="plugin-btn-ghost plugin-btn-sm"
-                          onClick={() => setChangingNodeId(isChanging ? null : l.nodeId)}
+                          onClick={() => {
+                            setAddingInEdit(false);
+                            changeStartSigRef.current = selectionSig;
+                            setChangingNodeId(isChanging ? null : l.nodeId);
+                          }}
                         >
-                          {isChanging ? 'Done' : 'Change frame'}
+                          {isChanging ? 'Cancel' : 'Change frame'}
                         </button>
                       )}
                       {canRemoveLinks && (
@@ -179,44 +225,24 @@ export function DecisionStatusFields(props: Props) {
                   </div>
 
                   {isChanging && (
-                    <div className="plugin-field">
-                      {replacementOptions.length > 0 && (
-                        <select
-                          aria-label={`Replace frame ${l.nodeName}`}
-                          className="plugin-select"
-                          value={l.nodeId}
-                          onChange={(e) => {
-                            const nextFrame = replacementOptions.find(
-                              (f) => f.nodeId === e.target.value,
-                            );
-                            if (nextFrame && nextFrame.nodeId !== l.nodeId) {
-                              props.onReplaceLink(l.nodeId, nextFrame);
+                    <div className="plugin-surface-subtle">
+                      <p className="plugin-caption">
+                        Select a frame on the Figma canvas to replace this frame.
+                      </p>
+                      {canUseCanvasReplacement && primaryCanvasFrame && (
+                        <div>
+                          <button
+                            type="button"
+                            className="plugin-btn-secondary plugin-btn-sm"
+                            onClick={() => {
+                              props.onReplaceLink(l.nodeId, primaryCanvasFrame);
                               setChangingNodeId(null);
-                            }
-                          }}
-                        >
-                          {replacementOptions.map((frame) => (
-                            <option key={frame.nodeId} value={frame.nodeId}>
-                              {frame.nodeName || frame.nodeId} ({frame.pageName})
-                            </option>
-                          ))}
-                        </select>
+                            }}
+                          >
+                            Use {primaryCanvasFrame.nodeName || primaryCanvasFrame.nodeId}
+                          </button>
+                        </div>
                       )}
-                      <button
-                        type="button"
-                        className="plugin-btn-secondary plugin-btn-sm"
-                        disabled={!canUseCanvasReplacement}
-                        onClick={() => {
-                          if (primaryCanvasFrame && canUseCanvasReplacement) {
-                            props.onReplaceLink(l.nodeId, primaryCanvasFrame);
-                            setChangingNodeId(null);
-                          }
-                        }}
-                      >
-                        {primaryCanvasFrame
-                          ? `Use selected: ${primaryCanvasFrame.nodeName || primaryCanvasFrame.nodeId}`
-                          : 'Select a frame on canvas to replace'}
-                      </button>
                     </div>
                   )}
                 </div>
@@ -224,16 +250,24 @@ export function DecisionStatusFields(props: Props) {
             })}
           </div>
         ) : (
+          <div className="plugin-surface-subtle">
+            <p className="plugin-caption">
+              Select a frame on the Figma canvas to link it to this decision.
+            </p>
+          </div>
+        )}
+
+        {props.isCreate && props.links.length > 0 && (
           <p className="plugin-caption">
-            Required: select at least one frame from this Figma file.
+            Select another frame on the canvas to link additional frames.
           </p>
         )}
 
-        <SelectionPicker
-          actionLabel={props.isCreate ? 'Link selected frame(s)' : 'Add selected frame(s)'}
-          excludeNodeIds={linkedNodeIds}
-          onAttachSelection={props.onAttachNodes}
-        />
+        {!props.isCreate && addingInEdit && (
+          <div className="plugin-surface-subtle">
+            <p className="plugin-caption">Select a frame on the Figma canvas to link it.</p>
+          </div>
+        )}
 
         {props.fieldErrors['links'] && (
           <span className="plugin-field-error">{props.fieldErrors['links']}</span>

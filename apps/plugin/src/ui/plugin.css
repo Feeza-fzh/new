@@ -784,7 +784,7 @@ body,
   margin: var(--spacing-system-extra-small-spacing) var(--spacing-system-no-spacing);
 }
 
-/* ---- Detail & revision timeline ---- */
+/* ---- Detail view ---- */
 
 .plugin-detail-header {
   display: flex;
@@ -840,56 +840,6 @@ body,
   width: 100%;
   gap: var(--spacing-system-small-spacing);
   text-align: left;
-  overflow-wrap: anywhere;
-}
-
-.plugin-timeline {
-  display: flex;
-  flex-direction: column;
-  padding-left: var(--spacing-system-medium-spacing);
-  border-left: 1px solid var(--figma-color-border, var(--primitives-neutral-color-group-neutral-90));
-  gap: var(--spacing-system-medium-spacing);
-  margin-left: var(--spacing-system-extra-small-spacing);
-}
-
-.plugin-timeline-item {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-system-extra-small-spacing);
-}
-
-.plugin-timeline-item::before {
-  content: '';
-  position: absolute;
-  left: -16px;
-  top: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: var(--plugin-radius-radius-full);
-  background-color: var(--color-roles-primary);
-  border: 2px solid var(--figma-color-bg, var(--color-roles-surface));
-}
-
-.plugin-rev-badge {
-  font-family: var(--plugin-typography-font-family-mono);
-  font-size: var(--plugin-typography-font-size-caption);
-  font-weight: var(--plugin-typography-font-weight-strong);
-  color: var(--color-roles-on-primary-container);
-  background-color: var(--color-roles-primary-container);
-  border-radius: var(--plugin-radius-radius-medium);
-  padding: 1px var(--spacing-system-extra-small-spacing);
-}
-
-.plugin-diff-line {
-  margin: var(--spacing-system-no-spacing);
-  padding: var(--spacing-system-extra-small-spacing) var(--spacing-system-small-spacing);
-  border: 1px solid var(--figma-color-border, var(--primitives-neutral-color-group-neutral-90));
-  border-radius: var(--plugin-radius-radius-medium);
-  background-color: var(--figma-color-bg-secondary, var(--color-roles-surface-container-low));
-  font-family: var(--plugin-typography-font-family-mono);
-  font-size: var(--plugin-typography-font-size-caption);
-  color: var(--figma-color-text-secondary, var(--color-roles-on-surface-variant));
   overflow-wrap: anywhere;
 }
 
