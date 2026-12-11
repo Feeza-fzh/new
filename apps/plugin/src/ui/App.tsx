@@ -1,4 +1,4 @@
-// App.tsx – plugin UI root with file-first router, session restoration, offline recovery, and Figma file context.
+// App.tsx – plugin UI root with conditional first-decision onboarding, file-first router, session restoration, and offline recovery.
 
 import { createContext, useContext, useEffect, useState } from 'react';
 import { ErrorBanner } from './components/error-banner.js';
@@ -9,12 +9,14 @@ import { FigmaFileContext, useFigmaFileState } from './hooks/use-figma-file.js';
 import { DecisionDetailScreen } from './screens/decision-detail-screen.js';
 import { DecisionFormScreen } from './screens/decision-form-screen.js';
 import { DecisionListScreen } from './screens/decision-list-screen.js';
+import { FirstDecisionScreen } from './screens/first-decision-screen.js';
 import { SignInScreen } from './screens/sign-in-screen.js';
 import { SupersedeScreen } from './screens/supersede-screen.js';
 
 export type Route =
+  | { name: 'first-decision' }
   | { name: 'decision-list' }
-  | { name: 'decision-create'; initialTarget?: 'frame' | 'file' }
+  | { name: 'decision-create'; initialTarget?: 'frame' | 'file'; isFirstDecision?: boolean }
   | { name: 'decision-edit'; decisionId: string }
   | { name: 'decision-detail'; decisionId: string }
   | { name: 'decision-supersede'; decisionId: string };
@@ -41,12 +43,42 @@ export function App() {
     enabled: auth.isSignedIn,
   });
   const [route, setRoute] = useState<Route>({ name: 'decision-list' });
+  const [resolvedFileKey, setResolvedFileKey] = useState<string | null>(null);
+
+  const currentFileMarker = figmaFile.fileReady ? (figmaFile.fileKey ?? '__no-file-key__') : null;
 
   useEffect(() => {
-    if (auth.status === 'signed-out') {
+    if (!auth.isSignedIn) {
+      setResolvedFileKey(null);
       setRoute({ name: 'decision-list' });
     }
-  }, [auth.status]);
+  }, [auth.isSignedIn]);
+
+  // Resolve initial landing screen per Figma file based on whether that file has any decisions.
+  useEffect(() => {
+    if (
+      !auth.isSignedIn ||
+      currentFileMarker === null ||
+      !figmaFile.workspaceReady ||
+      figmaFile.workspaceError !== null
+    ) {
+      return;
+    }
+    if (resolvedFileKey === currentFileMarker) {
+      return;
+    }
+    setResolvedFileKey(currentFileMarker);
+    setRoute(
+      figmaFile.fileDecisionCount === 0 ? { name: 'first-decision' } : { name: 'decision-list' },
+    );
+  }, [
+    auth.isSignedIn,
+    currentFileMarker,
+    figmaFile.workspaceReady,
+    figmaFile.workspaceError,
+    figmaFile.fileDecisionCount,
+    resolvedFileKey,
+  ]);
 
   const renderContent = () => {
     if (auth.status === 'checking') {
@@ -96,15 +128,68 @@ export function App() {
       return <SignInScreen />;
     }
 
-    switch (route.name) {
+    if (!figmaFile.fileReady || !figmaFile.workspaceReady) {
+      return (
+        <main className="plugin-shell">
+          <div className="plugin-centered">
+            <Spinner label="Checking decisions..." />
+          </div>
+        </main>
+      );
+    }
+
+    if (figmaFile.workspaceError !== null && resolvedFileKey !== currentFileMarker) {
+      return (
+        <main className="plugin-shell">
+          <div className="plugin-centered">
+            <div className="plugin-signin-box">
+              <ErrorBanner message={figmaFile.workspaceError} />
+              <div className="plugin-row">
+                <button
+                  type="button"
+                  className="plugin-btn-primary"
+                  onClick={() => void figmaFile.refreshWorkspace()}
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  className="plugin-btn-secondary"
+                  onClick={() => void auth.signOut()}
+                >
+                  Sign out
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      );
+    }
+
+    // Avoid a one-frame flash of the dashboard before the landing effect commits for a new file.
+    let activeRoute: Route = route;
+    if (resolvedFileKey !== currentFileMarker) {
+      activeRoute =
+        figmaFile.fileDecisionCount === 0 ? { name: 'first-decision' } : { name: 'decision-list' };
+    }
+
+    switch (activeRoute.name) {
+      case 'first-decision':
+        return <FirstDecisionScreen />;
       case 'decision-create':
-        return <DecisionFormScreen mode="create" initialTarget={route.initialTarget} />;
+        return (
+          <DecisionFormScreen
+            mode="create"
+            initialTarget={activeRoute.initialTarget}
+            isFirstDecision={activeRoute.isFirstDecision}
+          />
+        );
       case 'decision-edit':
-        return <DecisionFormScreen mode="edit" decisionId={route.decisionId} />;
+        return <DecisionFormScreen mode="edit" decisionId={activeRoute.decisionId} />;
       case 'decision-detail':
-        return <DecisionDetailScreen decisionId={route.decisionId} />;
+        return <DecisionDetailScreen decisionId={activeRoute.decisionId} />;
       case 'decision-supersede':
-        return <SupersedeScreen decisionId={route.decisionId} />;
+        return <SupersedeScreen decisionId={activeRoute.decisionId} />;
       case 'decision-list':
       default:
         return <DecisionListScreen />;

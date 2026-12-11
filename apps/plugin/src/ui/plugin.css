@@ -954,6 +954,15 @@ body,
   gap: var(--spacing-system-medium-spacing);
 }
 
+.plugin-onboarding-box {
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--spacing-system-medium-spacing);
+}
+
 .plugin-empty-icon {
   width: 32px;
   height: 32px;

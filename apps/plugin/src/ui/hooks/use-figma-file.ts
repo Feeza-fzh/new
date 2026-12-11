@@ -14,9 +14,11 @@ export type FigmaFileState = {
   fileReady: boolean;
   selectedNodes: SelectionNodeItem[];
   workspaceId: string | null;
+  fileDecisionCount: number | null;
   workspaceReady: boolean;
   workspaceError: string | null;
   refreshWorkspace: () => Promise<void>;
+  markFileHasDecisions: () => void;
   ensureWorkspace: () => Promise<{ ok: true; workspaceId: string } | { ok: false; error: string }>;
 };
 
@@ -42,6 +44,7 @@ export function useFigmaFileState(options: {
   const [fileReady, setFileReady] = useState(false);
   const [selectedNodes, setSelectedNodes] = useState<SelectionNodeItem[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [fileDecisionCount, setFileDecisionCount] = useState<number | null>(null);
   const [workspaceReady, setWorkspaceReady] = useState(false);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
@@ -88,6 +91,7 @@ export function useFigmaFileState(options: {
   const refreshWorkspace = useCallback(async () => {
     if (!enabled || token === null) {
       setWorkspaceId(null);
+      setFileDecisionCount(null);
       setWorkspaceReady(false);
       setWorkspaceError(null);
       return;
@@ -97,6 +101,7 @@ export function useFigmaFileState(options: {
     }
     if (!fileKey) {
       setWorkspaceId(null);
+      setFileDecisionCount(0);
       setWorkspaceReady(true);
       setWorkspaceError(null);
       return;
@@ -110,7 +115,9 @@ export function useFigmaFileState(options: {
       setWorkspaceReady(true);
       return;
     }
-    setWorkspaceId(res.data.items[0]?.id ?? null);
+    const workspace = res.data.items[0] ?? null;
+    setWorkspaceId(workspace?.id ?? null);
+    setFileDecisionCount(workspace ? workspace.decisionCount : 0);
     setWorkspaceReady(true);
   }, [enabled, token, fileReady, fileKey]);
 
@@ -153,15 +160,21 @@ export function useFigmaFileState(options: {
     return { ok: true, workspaceId: res.data.id };
   }, [workspaceId, token, fileKey]);
 
+  const markFileHasDecisions = useCallback(() => {
+    setFileDecisionCount((prev) => (prev !== null && prev > 0 ? prev : 1));
+  }, []);
+
   return {
     fileKey,
     fileName,
     fileReady,
     selectedNodes,
     workspaceId,
+    fileDecisionCount,
     workspaceReady,
     workspaceError,
     refreshWorkspace,
+    markFileHasDecisions,
     ensureWorkspace,
   };
 }

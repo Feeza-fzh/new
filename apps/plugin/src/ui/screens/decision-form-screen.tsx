@@ -33,8 +33,18 @@ import { useDecisionDraft, type DecisionDraftData } from '../hooks/use-decision-
 import { useFigmaFile } from '../hooks/use-figma-file.js';
 
 type Props =
-  | { mode: 'create'; initialTarget?: DecisionTarget; decisionId?: undefined }
-  | { mode: 'edit'; decisionId: string; initialTarget?: undefined };
+  | {
+      mode: 'create';
+      initialTarget?: DecisionTarget;
+      isFirstDecision?: boolean;
+      decisionId?: undefined;
+    }
+  | {
+      mode: 'edit';
+      decisionId: string;
+      initialTarget?: undefined;
+      isFirstDecision?: undefined;
+    };
 
 function toFigmaLinks(fileKey: string, nodes: SelectionNodeItem[]): FigmaLinkInput[] {
   const result: FigmaLinkInput[] = [];
@@ -56,7 +66,7 @@ function toFigmaLinks(fileKey: string, nodes: SelectionNodeItem[]): FigmaLinkInp
 
 export function DecisionFormScreen(props: Props) {
   const { token, userId } = useAuth();
-  const { fileKey, selectedNodes, ensureWorkspace } = useFigmaFile();
+  const { fileKey, selectedNodes, ensureWorkspace, markFileHasDecisions } = useFigmaFile();
   const { navigate } = useRouter();
   const isCreate = props.mode === 'create';
 
@@ -266,7 +276,14 @@ export function DecisionFormScreen(props: Props) {
       else setFormError(formatApiError(res));
       return;
     }
-    if (isCreate) clearDraft();
+    if (isCreate) {
+      clearDraft();
+      markFileHasDecisions();
+    }
+    if (props.mode === 'create' && props.isFirstDecision) {
+      navigate({ name: 'decision-list' });
+      return;
+    }
     navigate({ name: 'decision-detail', decisionId: res.data.id });
   };
 
@@ -297,10 +314,15 @@ export function DecisionFormScreen(props: Props) {
     );
   }
 
-  const backTarget =
-    props.mode === 'edit'
-      ? ({ name: 'decision-detail', decisionId: props.decisionId } as const)
-      : ({ name: 'decision-list' } as const);
+  let backTarget:
+    | { readonly name: 'decision-detail'; readonly decisionId: string }
+    | { readonly name: 'first-decision' }
+    | { readonly name: 'decision-list' } = { name: 'decision-list' };
+  if (props.mode === 'edit') {
+    backTarget = { name: 'decision-detail', decisionId: props.decisionId };
+  } else if (props.isFirstDecision) {
+    backTarget = { name: 'first-decision' };
+  }
 
   return (
     <form className="plugin-shell" onSubmit={(e) => void submitForm(e)}>
