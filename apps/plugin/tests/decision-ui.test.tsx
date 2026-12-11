@@ -496,6 +496,26 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
     expect(mounted.container.querySelector('[aria-label="From date"]')).toBeNull();
     expect(mounted.container.querySelector('[aria-label="To date"]')).toBeNull();
 
+    // LOG-3: status pills are hidden behind the Filter button menu and apply status filters when toggled.
+    expect(mounted.container.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => {
+      buttonByText(mounted.container, 'Filter')?.click();
+    });
+    const statusMenu = mounted.container.querySelector('[role="menu"]');
+    expect(statusMenu).not.toBeNull();
+    const proposedOpt = Array.from(
+      statusMenu?.querySelectorAll('[role="menuitemcheckbox"]') ?? [],
+    ).find((el) => el.textContent?.trim() === 'Proposed') as HTMLButtonElement | undefined;
+    expect(proposedOpt).toBeTruthy();
+    await act(async () => {
+      proposedOpt?.click();
+    });
+    expect(seenUrls.some((u) => u.includes('status=PROPOSED'))).toBe(true);
+    await act(async () => {
+      buttonByText(mounted.container, 'Clear filters')?.click();
+    });
+    expect(mounted.container.querySelector('[role="menu"]')).toBeNull();
+
     // Open dec-1 and test EDT-2 / N-40 delete confirmation dialog.
     await act(async () => {
       buttonByText(mounted.container, 'Restored Draft Title')?.click();
