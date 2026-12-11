@@ -125,9 +125,7 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
               String(d['title']).toLowerCase().includes(q.toLowerCase()),
             );
           }
-          if (scope === 'file') {
-            filtered = filtered.filter((d) => ((d['links'] as unknown[]) ?? []).length === 0);
-          } else if (scope === 'frame' && nodeId) {
+          if (scope === 'frame' && nodeId) {
             filtered = filtered.filter((d) =>
               ((d['links'] as Array<{ nodeId: string }>) ?? []).some((l) => l.nodeId === nodeId),
             );
