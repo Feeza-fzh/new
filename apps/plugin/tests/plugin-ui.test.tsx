@@ -339,7 +339,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       '*',
     );
 
-    // Live frame selection updates readout on the first-decision screen.
+    // Selecting a frame on the canvas while on the first-decision screen must NOT appear on this screen.
     await act(async () => {
       dispatchMainMessage({
         type: 'selection:changed',
@@ -354,7 +354,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
         ],
       });
     });
-    expect(mounted.container.textContent).toContain('Hero Banner');
+    expect(mounted.container.textContent).not.toContain('Hero Banner');
 
     // UI-1: manual drag resize handle clamps width within 320..560px.
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });

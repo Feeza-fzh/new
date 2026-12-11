@@ -1,19 +1,16 @@
 // first-decision-screen.tsx – focused onboarding screen shown when the open Figma file has no recorded decisions yet.
 
 import { useRouter } from '../App.js';
-import { NodeTypeIcon } from '../components/node-type-icon.js';
 import { DocumentEmptyIcon, FileDocumentIcon } from '../components/ui-icons.js';
 import { useAuth } from '../hooks/use-auth.js';
 import { useFigmaFile } from '../hooks/use-figma-file.js';
 
 export function FirstDecisionScreen() {
   const { signOut } = useAuth();
-  const { fileName, selectedNodes } = useFigmaFile();
+  const { fileName } = useFigmaFile();
   const { navigate } = useRouter();
 
   const displayFileName = fileName.trim() || 'Untitled Figma file';
-  const primaryNode = selectedNodes[0] ?? null;
-  const extraCount = selectedNodes.length > 1 ? selectedNodes.length - 1 : 0;
 
   return (
     <main className="plugin-shell">
@@ -46,14 +43,6 @@ export function FirstDecisionScreen() {
           <p className="plugin-subtitle">
             Record why a design choice was made and link it to a specific frame in your Figma file.
           </p>
-
-          {primaryNode !== null && (
-            <span className="plugin-frame-pill" title={primaryNode.nodeName}>
-              <NodeTypeIcon nodeType={primaryNode.nodeType} />
-              <span>{primaryNode.nodeName || primaryNode.nodeId}</span>
-              {extraCount > 0 && <span>+{extraCount}</span>}
-            </span>
-          )}
 
           <button
             type="button"
