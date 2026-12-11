@@ -38,8 +38,6 @@ export function DecisionListScreen() {
   const [searchInput, setSearchInput] = useState('');
   const [appliedQuery, setAppliedQuery] = useState('');
   const [statuses, setStatuses] = useState<DecisionStatus[]>([]);
-  const [fromDate, setFromDate] = useState('');
-  const [toDate, setToDate] = useState('');
   const [order, setOrder] = useState<'asc' | 'desc'>('desc');
   const [state, setState] = useState<LoadState>({ kind: 'loading' });
   const [loadingMore, setLoadingMore] = useState(false);
@@ -47,8 +45,7 @@ export function DecisionListScreen() {
   const activeNode = selectedNodes[0] ?? null;
   const activeNodeId = scope === 'frame' ? activeNode?.nodeId : undefined;
 
-  const hasFilters =
-    appliedQuery.trim().length > 0 || statuses.length > 0 || fromDate !== '' || toDate !== '';
+  const hasFilters = appliedQuery.trim().length > 0 || statuses.length > 0;
 
   const fetchDecisions = useCallback(
     async (cursor?: string | null) => {
@@ -74,8 +71,6 @@ export function DecisionListScreen() {
         statuses,
         scope,
         nodeId: activeNodeId,
-        from: fromDate,
-        to: toDate,
         order,
         cursor,
       });
@@ -117,8 +112,6 @@ export function DecisionListScreen() {
       activeNodeId,
       appliedQuery,
       statuses,
-      fromDate,
-      toDate,
       order,
     ],
   );
@@ -137,8 +130,6 @@ export function DecisionListScreen() {
     setSearchInput('');
     setAppliedQuery('');
     setStatuses([]);
-    setFromDate('');
-    setToDate('');
   };
 
   const handleSearchSubmit = (e: FormEvent) => {
@@ -256,10 +247,6 @@ export function DecisionListScreen() {
         onSearchSubmit={handleSearchSubmit}
         statuses={statuses}
         onToggleStatus={toggleStatus}
-        fromDate={fromDate}
-        onFromDateChange={setFromDate}
-        toDate={toDate}
-        onToDateChange={setToDate}
         order={order}
         onToggleOrder={() => setOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
         totalCount={state.kind === 'loaded' ? state.totalCount : null}

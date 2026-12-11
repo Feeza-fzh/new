@@ -1,4 +1,4 @@
-// decision-filter-bar.tsx – live frame scope selector, search, status chips, date range, and sort (LOG-1..LOG-4, FIG-6).
+// decision-filter-bar.tsx – live frame scope selector, search, status chips, and sort (LOG-1..LOG-3, FIG-6).
 
 import type { FormEvent } from 'react';
 import type { DecisionScope, DecisionStatus } from '@ddl/shared';
@@ -27,10 +27,6 @@ type Props = {
   onSearchSubmit: (e: FormEvent) => void;
   statuses: DecisionStatus[];
   onToggleStatus: (status: DecisionStatus) => void;
-  fromDate: string;
-  onFromDateChange: (val: string) => void;
-  toDate: string;
-  onToDateChange: (val: string) => void;
   order: 'asc' | 'desc';
   onToggleOrder: () => void;
   totalCount: number | null;
@@ -110,23 +106,6 @@ export function DecisionFilterBar(props: Props) {
             </button>
           );
         })}
-      </div>
-
-      <div className="plugin-date-grid">
-        <input
-          type="date"
-          aria-label="From date"
-          className="plugin-input"
-          value={props.fromDate}
-          onChange={(e) => props.onFromDateChange(e.target.value)}
-        />
-        <input
-          type="date"
-          aria-label="To date"
-          className="plugin-input"
-          value={props.toDate}
-          onChange={(e) => props.onToDateChange(e.target.value)}
-        />
       </div>
 
       <div className="plugin-row-between">

@@ -486,13 +486,15 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       buttonByText(mounted.container, 'Cancel')?.click();
     });
 
-    // Return to dashboard: frame name displayed, no Whole file scope button exists.
+    // Return to dashboard: frame name displayed, no Whole file scope button or date range filter inputs exist.
     await act(async () => {
       buttonByText(mounted.container, 'Back')?.click();
     });
     expect(mounted.container.textContent).toContain('Order Summary');
     expect(buttonByText(mounted.container, 'Whole file')).toBeUndefined();
     expect(buttonByText(mounted.container, 'All frames')).toBeTruthy();
+    expect(mounted.container.querySelector('[aria-label="From date"]')).toBeNull();
+    expect(mounted.container.querySelector('[aria-label="To date"]')).toBeNull();
 
     // Open dec-1 and test EDT-2 / N-40 delete confirmation dialog.
     await act(async () => {
