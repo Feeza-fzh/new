@@ -45,11 +45,17 @@ export function useFigmaFileState(options: {
   const [selectedNodes, setSelectedNodes] = useState<SelectionNodeItem[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [fileDecisionCount, setFileDecisionCount] = useState<number | null>(null);
-  const [workspaceReady, setWorkspaceReady] = useState(false);
+  const [workspaceForKey, setWorkspaceForKey] = useState<string | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
 
   const fileNameRef = useRef(fileName);
   fileNameRef.current = fileName;
+  const fileKeyRef = useRef<string | null>(fileKey);
+  fileKeyRef.current = fileKey;
+  const lookupSeqRef = useRef(0);
+
+  const currentFileMarker = fileReady ? (fileKey ?? '__no-file-key__') : null;
+  const workspaceReady = currentFileMarker !== null && workspaceForKey === currentFileMarker;
 
   useEffect(() => {
     sendToMain({ type: 'file:info' });
@@ -75,6 +81,12 @@ export function useFigmaFileState(options: {
   usePluginMessage(
     'file:info',
     useCallback((msg) => {
+      if (msg.fileKey !== fileKeyRef.current) {
+        setWorkspaceId(null);
+        setFileDecisionCount(null);
+        setWorkspaceForKey(null);
+        setWorkspaceError(null);
+      }
       setFileKey(msg.fileKey);
       setFileName(msg.fileName);
       setFileReady(true);
@@ -89,36 +101,41 @@ export function useFigmaFileState(options: {
   );
 
   const refreshWorkspace = useCallback(async () => {
+    const seq = ++lookupSeqRef.current;
     if (!enabled || token === null) {
       setWorkspaceId(null);
       setFileDecisionCount(null);
-      setWorkspaceReady(false);
+      setWorkspaceForKey(null);
       setWorkspaceError(null);
       return;
     }
     if (!fileReady) {
       return;
     }
+    const targetMarker = fileKey ?? '__no-file-key__';
     if (!fileKey) {
       setWorkspaceId(null);
       setFileDecisionCount(0);
-      setWorkspaceReady(true);
+      setWorkspaceForKey(targetMarker);
       setWorkspaceError(null);
       return;
     }
 
-    setWorkspaceReady(false);
+    setWorkspaceForKey(null);
     setWorkspaceError(null);
     const res = await findFileWorkspace(fileKey, token);
+    if (seq !== lookupSeqRef.current) {
+      return;
+    }
     if (!res.ok) {
       setWorkspaceError(formatApiError(res));
-      setWorkspaceReady(true);
+      setWorkspaceForKey(targetMarker);
       return;
     }
     const workspace = res.data.items[0] ?? null;
     setWorkspaceId(workspace?.id ?? null);
     setFileDecisionCount(workspace ? workspace.decisionCount : 0);
-    setWorkspaceReady(true);
+    setWorkspaceForKey(targetMarker);
   }, [enabled, token, fileReady, fileKey]);
 
   useEffect(() => {
@@ -155,7 +172,7 @@ export function useFigmaFileState(options: {
       return { ok: false, error: formatApiError(res) };
     }
     setWorkspaceId(res.data.id);
-    setWorkspaceReady(true);
+    setWorkspaceForKey(fileKey);
     setWorkspaceError(null);
     return { ok: true, workspaceId: res.data.id };
   }, [workspaceId, token, fileKey]);

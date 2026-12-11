@@ -255,13 +255,23 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
     });
 
-    // Signed-in user lands directly on the open Figma file's Decision Log (no project screen).
+    // Signed-in user on an empty Figma file lands on the dedicated first-decision screen.
     expect(mounted.container.textContent).toContain('Open File');
-    expect(mounted.container.textContent).toContain('Record your first decision');
+    expect(mounted.container.textContent).toContain('Document your first decision');
+    expect(mounted.container.querySelector('[aria-label="Search decisions"]')).toBeNull();
+
+    // Opening the form and clicking Back returns to FirstDecisionScreen.
+    await act(async () => {
+      buttonByText(mounted.container, 'Record first decision')?.click();
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Back')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Document your first decision');
 
     // Open New decision -> DEC-3 restores recent draft keyed by (userId, fileKey).
     await act(async () => {
-      buttonByText(mounted.container, 'New decision')?.click();
+      buttonByText(mounted.container, 'Record first decision')?.click();
     });
     await act(async () => {
       dispatchMainMessage({
@@ -323,7 +333,7 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       buttonByText(mounted.container, 'Add link')?.click();
     });
 
-    // Save decision -> clears file-keyed draft and navigates to DecisionDetail.
+    // Save first decision -> clears file-keyed draft and navigates directly to the decisions dashboard.
     await act(async () => {
       buttonByText(mounted.container, 'Save decision')?.click();
     });
@@ -331,6 +341,15 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       { pluginMessage: { type: 'storage:set', key: 'draft:user-1:open-file-key', value: null } },
       '*',
     );
+    expect(mounted.container.querySelector('[aria-label="Search decisions"]')).not.toBeNull();
+    expect(mounted.container.textContent).not.toContain('Document your first decision');
+    expect(mounted.container.textContent).toContain('Restored Draft Title');
+    expect(mounted.container.textContent).toContain('Card Frame');
+
+    // Open the newly created decision from the dashboard to inspect detail & link workflows.
+    await act(async () => {
+      buttonByText(mounted.container, 'Restored Draft Title')?.click();
+    });
     expect(mounted.container.textContent).toContain('Restored Draft Title');
     expect(mounted.container.textContent).toContain('Card Frame');
 
@@ -496,7 +515,7 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
     });
     await act(async () => {
-      buttonByText(mounted.container, 'New decision')?.click();
+      buttonByText(mounted.container, 'Record first decision')?.click();
     });
     await act(async () => {
       dispatchMainMessage({

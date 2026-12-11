@@ -239,13 +239,15 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
     });
     expect(pollCount).toBe(0);
 
-    // At 2000ms -> PENDING; at 4000ms -> APPROVED -> lands directly on open file's decision log (no project setup!).
+    // At 2000ms -> PENDING; at 4000ms -> APPROVED -> empty Figma file lands on dedicated first-decision screen.
     await act(async () => {
       await vi.advanceTimersByTimeAsync(2500);
     });
     expect(pollCount).toBe(2);
     expect(mounted.container.textContent).toContain('Checkout v4');
-    expect(mounted.container.textContent).toContain('Record your first decision');
+    expect(mounted.container.textContent).toContain('Document your first decision');
+    expect(buttonByText(mounted.container, 'Record first decision')).toBeTruthy();
+    expect(mounted.container.querySelector('[aria-label="Search decisions"]')).toBeNull();
     expect(mounted.container.textContent).not.toContain('+ New Project');
     expect(mounted.container.querySelector('header input')).toBeNull();
   });
@@ -337,7 +339,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       '*',
     );
 
-    // Live frame selection updates readout and Selected frame scope empty state.
+    // Live frame selection updates readout on the first-decision screen.
     await act(async () => {
       dispatchMainMessage({
         type: 'selection:changed',
@@ -353,10 +355,6 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       });
     });
     expect(mounted.container.textContent).toContain('Hero Banner');
-    await act(async () => {
-      buttonByText(mounted.container, 'Selected frame')?.click();
-    });
-    expect(mounted.container.textContent).toContain('No decisions linked to Hero Banner yet.');
 
     // UI-1: manual drag resize handle clamps width within 320..560px.
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 400 });
@@ -396,7 +394,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
 
     // BIL-1: Saving first decision lazily creates file workspace and surfaces plain PLAN_LIMIT (402).
     await act(async () => {
-      buttonByText(mounted.container, 'New decision')?.click();
+      buttonByText(mounted.container, 'Record first decision')?.click();
     });
     await act(async () => {
       dispatchMainMessage({
@@ -509,13 +507,14 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       '*',
     );
 
-    // Connectivity returns -> 'online' event auto-restores authenticated state & loads file log.
+    // Connectivity returns -> 'online' event auto-restores authenticated state & loads first-decision screen for empty file.
     online = true;
     await act(async () => {
       window.dispatchEvent(new Event('online'));
     });
     expect(offlineRestore.container.textContent).toContain('Checkout File');
-    expect(offlineRestore.container.textContent).toContain('Record your first decision');
+    expect(offlineRestore.container.textContent).toContain('Document your first decision');
+    expect(buttonByText(offlineRestore.container, 'Record first decision')).toBeTruthy();
     await offlineRestore.unmount();
     cleanups.pop();
 
@@ -546,5 +545,164 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       { pluginMessage: { type: 'storage:set', key: 'token:user-1', value: null } },
       '*',
     );
+  });
+
+  it('LOG-1, FIG-6: returning users with existing decisions skip first-decision screen, switching files re-evaluates, and check errors recover', async () => {
+    vi.useFakeTimers();
+    let failFileB = true;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request) => {
+        const u = String(url);
+        if (u.includes('/api/v1/billing/plan')) {
+          return jsonRes({
+            plan: 'FREE',
+            limits: { projects: 2, decisions: 50 },
+            usage: { projects: 1, decisions: 2 },
+            canCreateProject: true,
+            canCreateDecision: true,
+            emailVerified: true,
+          });
+        }
+        if (u.includes('/api/v1/projects?fileKey=file-a')) {
+          return jsonRes({
+            items: [
+              {
+                id: 'ws-a',
+                name: 'Marketing Site',
+                description: null,
+                type: 'OTHER',
+                figmaFileKey: 'file-a',
+                figmaFileName: 'Marketing Site',
+                decisionCount: 2,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+          });
+        }
+        if (u.includes('/api/v1/projects/ws-a/decisions')) {
+          const parsedUrl = new URL(u, 'http://localhost');
+          if (parsedUrl.searchParams.get('scope') === 'frame') {
+            return jsonRes({ items: [], totalCount: 0, nextCursor: null });
+          }
+          return jsonRes({
+            items: [
+              {
+                id: 'dec-existing',
+                projectId: 'ws-a',
+                title: 'Use flat hairline borders',
+                context: null,
+                decisionMade: null,
+                rationale: null,
+                alternatives: null,
+                rejectionReason: null,
+                evidence: null,
+                evidenceLinks: [],
+                constraints: null,
+                status: 'ACCEPTED',
+                decidedAt: new Date().toISOString(),
+                replacedById: null,
+                links: [],
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+              },
+            ],
+            totalCount: 1,
+            nextCursor: null,
+          });
+        }
+        if (u.includes('/api/v1/projects?fileKey=file-b')) {
+          if (failFileB) {
+            return jsonRes({ error: { code: 'INTERNAL', message: 'Temporary error' } }, 500);
+          }
+          return jsonRes({ items: [] });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+
+    const mounted = await renderNode(<App />);
+    cleanups.push(mounted.unmount);
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: 'user-1' });
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'token:user-1', value: 'tok-abc' });
+    });
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'file:info',
+        fileKey: 'file-a',
+        fileName: 'Marketing Site',
+      });
+    });
+
+    // Returning user on File A (>= 1 decisions) goes straight to the decisions dashboard.
+    expect(mounted.container.textContent).toContain('Marketing Site');
+    expect(mounted.container.textContent).toContain('Use flat hairline borders');
+    expect(mounted.container.querySelector('[aria-label="Search decisions"]')).not.toBeNull();
+    expect(mounted.container.textContent).not.toContain('Document your first decision');
+
+    // Scope filtering on dashboard works for selected frame.
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'selection:changed',
+        nodes: [
+          {
+            nodeId: '42:1',
+            nodeName: 'Hero Banner',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Home',
+          },
+        ],
+      });
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Selected frame')?.click();
+    });
+    expect(mounted.container.textContent).toContain('No decisions linked to Hero Banner yet.');
+
+    // Switching to File B shows loading state first instead of flashing stale File A data.
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'file:info',
+        fileKey: 'file-b',
+        fileName: 'Mobile App',
+      });
+    });
+    expect(mounted.container.textContent).toContain('Checking decisions...');
+
+    // After GET retries exhaust, error banner and Retry button appear.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(mounted.container.textContent).toContain('Temporary error');
+    expect(buttonByText(mounted.container, 'Retry')).toBeTruthy();
+
+    // Retry succeeds with 0 decisions -> lands on FirstDecisionScreen for File B.
+    failFileB = false;
+    await act(async () => {
+      buttonByText(mounted.container, 'Retry')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Mobile App');
+    expect(mounted.container.textContent).toContain('Document your first decision');
+    expect(buttonByText(mounted.container, 'Record first decision')).toBeTruthy();
+    expect(mounted.container.querySelector('[aria-label="Search decisions"]')).toBeNull();
+
+    // Switching back to File A returns directly to the decisions dashboard.
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'file:info',
+        fileKey: 'file-a',
+        fileName: 'Marketing Site',
+      });
+    });
+    expect(mounted.container.textContent).toContain('Marketing Site');
+    expect(mounted.container.querySelector('[aria-label="Search decisions"]')).not.toBeNull();
+    expect(mounted.container.textContent).not.toContain('Document your first decision');
   });
 });
