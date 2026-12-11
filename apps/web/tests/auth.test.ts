@@ -1002,4 +1002,111 @@ describe('Checkpoint 3: Auth service, API routes, and rate limiting', () => {
     expect(parsed.error.code).toBe('INTERNAL');
     expect(parsed.error.requestId).toBe('req_xyz');
   });
+
+  it('N-34, AUTH-1..AUTH-3, N-15: isolates tests strictly to *_test DB and preserves existing accounts across sign-out, wrong password, duplicate signup, and fresh plugin sign-in', async () => {
+    const db = await getTestDb();
+    const activeDb = await db.$queryRaw<Array<{ name: string }>>`SELECT current_database() AS name`;
+    expect(activeDb[0]?.name.endsWith('_test')).toBe(true);
+
+    // 1. Register new user.
+    const signup1 = await signupPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        { email: 'returning@example.com', password: 'valid-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '203.0.113.10' },
+      ),
+    );
+    expect(signup1.status).toBe(201);
+    const createdUser = ((await signup1.json()) as { user: { id: string; email: string } }).user;
+
+    // 2. Sign in, sign out, and sign in again with the same account ID.
+    const login1 = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'returning@example.com', password: 'valid-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '203.0.113.10' },
+      ),
+    );
+    expect(login1.status).toBe(200);
+    const jar1 = extractCookieJar(login1);
+    expect(((await login1.json()) as { user: { id: string } }).user.id).toBe(createdUser.id);
+
+    const logout1 = await logoutPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/logout',
+        {},
+        { cookie: jar1.cookieHeader, 'x-csrf-token': jar1.csrfToken },
+      ),
+    );
+    expect(logout1.status).toBe(200);
+
+    // 8. Wrong password returns 401 without removing account.
+    const wrongPass = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'returning@example.com', password: 'wrong-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '203.0.113.10' },
+      ),
+    );
+    expect(wrongPass.status).toBe(401);
+
+    // 9. Re-registering with existing email is rejected with 409 CONFLICT without altering account.
+    const dupSignup = await signupPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/signup',
+        { email: 'returning@example.com', password: 'another-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '203.0.113.11' },
+      ),
+    );
+    expect(dupSignup.status).toBe(409);
+
+    // Returning user signs in again with original credentials and connects a fresh plugin session.
+    const login2 = await loginPost(
+      jsonReq(
+        'http://localhost/api/v1/auth/login',
+        { email: 'returning@example.com', password: 'valid-password-10' },
+        { ...preLoginCsrfHeaders(), 'x-forwarded-for': '203.0.113.10' },
+      ),
+    );
+    expect(login2.status).toBe(200);
+    const jar2 = extractCookieJar(login2);
+    expect(((await login2.json()) as { user: { id: string } }).user.id).toBe(createdUser.id);
+
+    const devStart = await devicePost(
+      jsonReq('http://localhost/api/v1/auth/device', {}, { 'x-forwarded-for': '203.0.113.12' }),
+    );
+    const devData = (await devStart.json()) as { deviceCode: string; userCode: string };
+    const approveRes = await deviceApprovePost(
+      jsonReq(
+        'http://localhost/api/v1/auth/device/approve',
+        { userCode: devData.userCode, action: 'approve' },
+        { cookie: jar2.cookieHeader, 'x-csrf-token': jar2.csrfToken },
+      ),
+    );
+    expect(approveRes.status).toBe(200);
+
+    const pollRes = await devicePollPost(
+      jsonReq('http://localhost/api/v1/auth/device/poll', { deviceCode: devData.deviceCode }),
+    );
+    const pollData = (await pollRes.json()) as {
+      status: string;
+      token: string;
+      user: { id: string };
+    };
+    expect(pollData.status).toBe('APPROVED');
+    expect(pollData.user.id).toBe(createdUser.id);
+
+    // 6. Expired plugin session is rejected by authenticateBearer with 401.
+    await db.session.updateMany({
+      where: { userId: createdUser.id, kind: 'PLUGIN' },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+    await expect(
+      authenticateBearer(
+        new Request('http://localhost/api/v1/billing/plan', {
+          headers: { authorization: `Bearer ${pollData.token}` },
+        }),
+      ),
+    ).rejects.toThrow();
+  });
 });

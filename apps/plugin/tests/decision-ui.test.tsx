@@ -101,6 +101,16 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
         const method = init?.method ?? 'GET';
         seenUrls.push(`${method} ${u}`);
 
+        if (u.includes('/api/v1/billing/plan') && method === 'GET') {
+          return jsonRes({
+            plan: 'FREE',
+            limits: { projects: 2, decisions: 50 },
+            usage: { projects: 1, decisions: decisions.length },
+            canCreateProject: true,
+            canCreateDecision: true,
+            emailVerified: true,
+          });
+        }
         if (u.includes('/api/v1/projects?fileKey=') && method === 'GET') {
           return jsonRes({ items: [fileWorkspace] });
         }
@@ -456,6 +466,16 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       'fetch',
       vi.fn(async (url: string | URL | Request) => {
         const u = String(url);
+        if (u.includes('/api/v1/billing/plan')) {
+          return jsonRes({
+            plan: 'FREE',
+            limits: { projects: 2, decisions: 50 },
+            usage: { projects: 0, decisions: 0 },
+            canCreateProject: true,
+            canCreateDecision: true,
+            emailVerified: true,
+          });
+        }
         if (u.includes('/api/v1/projects?fileKey=')) {
           return jsonRes({ items: [] });
         }

@@ -32,7 +32,11 @@ export function useFigmaFile(): FigmaFileState {
   return ctx;
 }
 
-export function useFigmaFileState(token: string | null): FigmaFileState {
+export function useFigmaFileState(options: {
+  token: string | null;
+  enabled: boolean;
+}): FigmaFileState {
+  const { token, enabled } = options;
   const [fileKey, setFileKey] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string>('');
   const [fileReady, setFileReady] = useState(false);
@@ -82,7 +86,7 @@ export function useFigmaFileState(token: string | null): FigmaFileState {
   );
 
   const refreshWorkspace = useCallback(async () => {
-    if (token === null) {
+    if (!enabled || token === null) {
       setWorkspaceId(null);
       setWorkspaceReady(false);
       setWorkspaceError(null);
@@ -108,11 +112,23 @@ export function useFigmaFileState(token: string | null): FigmaFileState {
     }
     setWorkspaceId(res.data.items[0]?.id ?? null);
     setWorkspaceReady(true);
-  }, [token, fileReady, fileKey]);
+  }, [enabled, token, fileReady, fileKey]);
 
   useEffect(() => {
     void refreshWorkspace();
   }, [refreshWorkspace]);
+
+  // Automatically reload workspace when internet connectivity returns after an offline error.
+  useEffect(() => {
+    if (!enabled || workspaceError === null) {
+      return;
+    }
+    const handleOnline = () => {
+      void refreshWorkspace();
+    };
+    window.addEventListener('online', handleOnline);
+    return () => window.removeEventListener('online', handleOnline);
+  }, [enabled, workspaceError, refreshWorkspace]);
 
   const ensureWorkspace = useCallback(async (): Promise<
     { ok: true; workspaceId: string } | { ok: false; error: string }

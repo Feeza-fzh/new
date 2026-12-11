@@ -21,7 +21,7 @@ type Phase =
 const MIN_POLL_INTERVAL_MS = 2000; // N-16: never poll faster than every 2 seconds.
 
 export function SignInScreen() {
-  const { signIn } = useAuth();
+  const { signIn, sessionNotice, clearSessionNotice } = useAuth();
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const pollTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const flowVersionRef = useRef(0);
@@ -34,14 +34,15 @@ export function SignInScreen() {
   }, []);
 
   const openInBrowser = useCallback((url: string) => {
+    // A-01, A-02: open external URL solely via Figma main thread to avoid opening duplicate tabs.
     sendToMain({ type: 'open:external', url });
-    window.open(url, '_blank', 'noopener,noreferrer');
   }, []);
 
   const startLoginFlow = useCallback(async () => {
     flowVersionRef.current += 1;
     const flowVersion = flowVersionRef.current;
     stopPolling();
+    clearSessionNotice();
     setPhase({ kind: 'starting' });
 
     const startRes = await apiPost<DeviceStartResponse>('/api/v1/auth/device', {}, null);
@@ -49,7 +50,12 @@ export function SignInScreen() {
       return;
     }
     if (!startRes.ok) {
-      setPhase({ kind: 'error', message: formatApiError(startRes) });
+      setPhase({
+        kind: 'error',
+        message: startRes.offline
+          ? 'You are offline. Connect to the internet to sign in.'
+          : formatApiError(startRes),
+      });
       return;
     }
 
@@ -98,7 +104,7 @@ export function SignInScreen() {
         }
       });
     }, intervalMs);
-  }, [openInBrowser, signIn, stopPolling]);
+  }, [clearSessionNotice, openInBrowser, signIn, stopPolling]);
 
   useEffect(() => {
     return () => {
@@ -116,6 +122,7 @@ export function SignInScreen() {
               <BrandMarkIcon />
             </span>
             <h1 className="plugin-title">Sign in to Design Decision Log</h1>
+            {sessionNotice !== null && <ErrorBanner message={sessionNotice} />}
             <button
               type="button"
               className="plugin-btn-primary plugin-full-width"

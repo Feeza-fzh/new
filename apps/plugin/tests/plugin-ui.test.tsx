@@ -261,6 +261,16 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
         const method = init?.method ?? 'GET';
         seenUrls.push(`${method} ${u}`);
 
+        if (u.includes('/api/v1/billing/plan') && method === 'GET') {
+          return jsonRes({
+            plan: 'FREE',
+            limits: { projects: 2, decisions: 50 },
+            usage: { projects: 0, decisions: 0 },
+            canCreateProject: true,
+            canCreateDecision: true,
+            emailVerified: true,
+          });
+        }
         if (u.includes('/api/v1/projects?fileKey=') && method === 'GET') {
           projectLookupCalls += 1;
           return jsonRes({ items: [] });
@@ -424,5 +434,117 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       '*',
     );
     expect(seenUrls.some((u) => u.endsWith('/api/v1/auth/logout'))).toBe(true);
+  });
+
+  it('AUTH-2, AUTH-3, N-15: handles offline startup without clearing token, auto-restores on online, handles offline sign-in, and prompts sign-in on expired/revoked token', async () => {
+    // 1) Offline sign-in attempt shows clear connectivity error (never redirects to registration).
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('network down');
+      }),
+    );
+
+    const offlineSignIn = await renderNode(<App />);
+    cleanups.push(offlineSignIn.unmount);
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: null });
+    });
+    await act(async () => {
+      buttonByText(offlineSignIn.container, 'Log in')?.click();
+    });
+    expect(offlineSignIn.container.textContent).toContain(
+      'You are offline. Connect to the internet to sign in.',
+    );
+    await offlineSignIn.unmount();
+    cleanups.pop();
+
+    // 2) Existing user reopens plugin while offline -> preserves token & auto-restores when online returns.
+    let online = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string | URL | Request) => {
+        const u = String(url);
+        if (!online) {
+          throw new Error('offline');
+        }
+        if (u.includes('/api/v1/billing/plan')) {
+          return jsonRes({
+            plan: 'FREE',
+            limits: { projects: 2, decisions: 50 },
+            usage: { projects: 0, decisions: 0 },
+            canCreateProject: true,
+            canCreateDecision: true,
+            emailVerified: true,
+          });
+        }
+        if (u.includes('/api/v1/projects?fileKey=')) {
+          return jsonRes({ items: [] });
+        }
+        return jsonRes({}, 404);
+      }),
+    );
+
+    const postMsgSpy = vi.mocked(window.parent.postMessage);
+    postMsgSpy.mockClear();
+
+    const offlineRestore = await renderNode(<App />);
+    cleanups.push(offlineRestore.unmount);
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: 'user-1' });
+      dispatchMainMessage({ type: 'file:info', fileKey: 'fk-1', fileName: 'Checkout File' });
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'token:user-1', value: 'valid-tok' });
+    });
+
+    expect(offlineRestore.container.textContent).toContain(
+      'You are offline. Connect to the internet to restore your session.',
+    );
+    // Must NOT clear stored token while offline.
+    expect(postMsgSpy).not.toHaveBeenCalledWith(
+      { pluginMessage: { type: 'storage:set', key: 'token:user-1', value: null } },
+      '*',
+    );
+
+    // Connectivity returns -> 'online' event auto-restores authenticated state & loads file log.
+    online = true;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(offlineRestore.container.textContent).toContain('Checkout File');
+    expect(offlineRestore.container.textContent).toContain('Record your first decision');
+    await offlineRestore.unmount();
+    cleanups.pop();
+
+    // 3) Expired/revoked stored session (401 on startup) clears invalid token and prompts Sign In.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonRes({ error: { code: 'UNAUTHORIZED', message: 'Authentication required' } }, 401),
+      ),
+    );
+    postMsgSpy.mockClear();
+
+    const expiredSession = await renderNode(<App />);
+    cleanups.push(expiredSession.unmount);
+
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'ddl:currentUserId', value: 'user-1' });
+    });
+    await act(async () => {
+      dispatchMainMessage({ type: 'storage:value', key: 'token:user-1', value: 'expired-tok' });
+    });
+
+    expect(expiredSession.container.textContent).toContain(
+      'Your session expired. Please sign in again.',
+    );
+    expect(buttonByText(expiredSession.container, 'Log in')).toBeTruthy();
+    expect(postMsgSpy).toHaveBeenCalledWith(
+      { pluginMessage: { type: 'storage:set', key: 'token:user-1', value: null } },
+      '*',
+    );
   });
 });

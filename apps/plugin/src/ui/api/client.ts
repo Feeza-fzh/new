@@ -27,6 +27,7 @@ type FetchOptions = {
   token?: string | null;
   retries?: number;
   baseDelayMs?: number;
+  skipUnauthorizedHandler?: boolean;
 };
 
 let onUnauthorized: (() => void) | null = null;
@@ -120,7 +121,7 @@ async function apiFetch<T>(path: string, opts: FetchOptions = {}): Promise<ApiRe
       }
 
       const failure = await parseErrorResponse(res);
-      if (res.status === 401 && opts.token) {
+      if (res.status === 401 && opts.token && !opts.skipUnauthorizedHandler) {
         onUnauthorized?.();
       }
       return failure;
@@ -161,8 +162,17 @@ export function formatApiError(failure: ApiFailure): string {
   }
 }
 
-export function apiGet<T>(path: string, token: string | null): Promise<ApiResult<T>> {
-  return apiFetch<T>(path, { method: 'GET', token });
+export function apiGet<T>(
+  path: string,
+  token: string | null,
+  opts?: { retries?: number; skipUnauthorizedHandler?: boolean },
+): Promise<ApiResult<T>> {
+  return apiFetch<T>(path, {
+    method: 'GET',
+    token,
+    retries: opts?.retries,
+    skipUnauthorizedHandler: opts?.skipUnauthorizedHandler,
+  });
 }
 
 export function apiPost<T>(

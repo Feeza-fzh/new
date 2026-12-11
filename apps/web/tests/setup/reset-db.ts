@@ -21,6 +21,17 @@ export async function resetTestDb(): Promise<void> {
   resolveTestDatabaseUrl();
   const db = await getTestDb();
 
+  // Defense-in-depth (N-34): verify the live PostgreSQL connection itself targets a *_test DB.
+  const activeRows = await db.$queryRaw<Array<{ name: string }>>`
+    SELECT current_database() AS name
+  `;
+  const activeDbName = activeRows[0]?.name ?? '';
+  if (!activeDbName.endsWith('_test')) {
+    throw new Error(
+      `Refusing to truncate non-test database "${activeDbName}". Active Prisma client must target a *_test database (N-34).`,
+    );
+  }
+
   const tables = await db.$queryRaw<Array<{ tablename: string }>>`
     SELECT tablename
     FROM pg_tables
