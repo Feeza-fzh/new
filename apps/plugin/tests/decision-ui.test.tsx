@@ -453,9 +453,10 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       buttonByText(mounted.container, 'Edit')?.click();
     });
     expect(mounted.container.querySelector('#status-reason')).toBeNull();
-    const frameLinkButtons = Array.from(
-      mounted.container.querySelectorAll('.plugin-link-list button'),
-    ).map((b) => b.textContent?.trim());
+    const frameLinkList = mounted.container.querySelector('.plugin-link-list');
+    const frameLinkButtons = Array.from(frameLinkList?.querySelectorAll('button') ?? []).map((b) =>
+      b.textContent?.trim(),
+    );
     expect(frameLinkButtons).toContain('Change frame');
     expect(frameLinkButtons).not.toContain('Remove');
     await act(async () => {
