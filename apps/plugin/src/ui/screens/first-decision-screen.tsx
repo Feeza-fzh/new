@@ -14,7 +14,6 @@ export function FirstDecisionScreen() {
   const displayFileName = fileName.trim() || 'Untitled Figma file';
   const primaryNode = selectedNodes[0] ?? null;
   const extraCount = selectedNodes.length > 1 ? selectedNodes.length - 1 : 0;
-  const initialTarget = primaryNode !== null ? 'frame' : 'file';
 
   return (
     <main className="plugin-shell">
@@ -45,8 +44,7 @@ export function FirstDecisionScreen() {
           </span>
           <h2 className="plugin-title">Document your first decision</h2>
           <p className="plugin-subtitle">
-            Record why a design choice was made and link it to frames in this file or the overall
-            document.
+            Record why a design choice was made and link it to a specific frame in your Figma file.
           </p>
 
           {primaryNode !== null && (
@@ -63,7 +61,6 @@ export function FirstDecisionScreen() {
             onClick={() =>
               navigate({
                 name: 'decision-create',
-                initialTarget,
                 isFirstDecision: true,
               })
             }

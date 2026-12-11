@@ -1,9 +1,19 @@
 import { z } from 'zod';
+import { FrameNodeType } from './decision.js';
+
+const FigmaFrameNodeSchema = z.object({
+  nodeId: z.string().min(1),
+  nodeName: z.string(),
+  nodeType: FrameNodeType,
+  pageId: z.string().min(1),
+  pageName: z.string(),
+});
 
 // A-01, N-20, PRD 7.2: shared discriminated unions for plugin <-> UI messages.
 export const UiToMainMessage = z.discriminatedUnion('type', [
   z.object({ type: z.literal('selection:subscribe') }),
   z.object({ type: z.literal('file:info') }),
+  z.object({ type: z.literal('frames:list') }),
   z.object({
     type: z.literal('link:navigate'),
     pageId: z.string().min(1),
@@ -28,15 +38,11 @@ export const UiToMainMessage = z.discriminatedUnion('type', [
 export const MainToUiMessage = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('selection:changed'),
-    nodes: z.array(
-      z.object({
-        nodeId: z.string().min(1),
-        nodeName: z.string(),
-        nodeType: z.string(),
-        pageId: z.string().min(1),
-        pageName: z.string(),
-      }),
-    ),
+    nodes: z.array(FigmaFrameNodeSchema),
+  }),
+  z.object({
+    type: z.literal('frames:list'),
+    frames: z.array(FigmaFrameNodeSchema),
   }),
   z.object({
     type: z.literal('file:info'),

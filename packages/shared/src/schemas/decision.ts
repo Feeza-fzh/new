@@ -16,12 +16,15 @@ export type RevisionType = z.infer<typeof RevisionType>;
 
 const text = z.string().max(5000);
 
+export const FrameNodeType = z.enum(['FRAME', 'COMPONENT', 'COMPONENT_SET', 'SECTION']);
+export type FrameNodeType = z.infer<typeof FrameNodeType>;
+
 export const FigmaLinkInput = z.object({
   fileKey: z.string().min(1),
   pageId: z.string().min(1),
   nodeId: z.string().min(1),
   nodeName: z.string().max(200),
-  nodeType: z.string().max(40),
+  nodeType: FrameNodeType,
 });
 export type FigmaLinkInput = z.infer<typeof FigmaLinkInput>;
 
@@ -46,7 +49,8 @@ export const DecisionCreate = z.object({
   constraints: text.optional(),
   decidedAt: z.string().datetime().optional(),
   status: DecisionStatus.default('PROPOSED'),
-  links: z.array(FigmaLinkInput).max(20).default([]),
+  // PO-approved override of DEC-1/N-30: every new decision must link to >= 1 specific frame.
+  links: z.array(FigmaLinkInput).min(1, 'Select at least one frame from this Figma file').max(20),
 });
 export type DecisionCreate = z.infer<typeof DecisionCreate>;
 
@@ -69,7 +73,7 @@ export const DecisionUpdate = DecisionCreate.omit({ links: true })
   });
 export type DecisionUpdate = z.infer<typeof DecisionUpdate>;
 
-export const DecisionScope = z.enum(['all', 'frame', 'file']);
+export const DecisionScope = z.enum(['all', 'frame']);
 export type DecisionScope = z.infer<typeof DecisionScope>;
 
 export const DecisionListQuery = z.object({

@@ -860,19 +860,14 @@ body,
   font-weight: var(--plugin-typography-font-weight-strong);
 }
 
-.plugin-scope-tabs,
-.plugin-target-toggle {
+.plugin-scope-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--figma-color-border, var(--primitives-neutral-color-group-neutral-90));
   border-radius: var(--plugin-radius-radius-medium);
   background-color: var(--figma-color-bg, var(--color-roles-surface));
-}
-
-.plugin-target-toggle {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .plugin-scope-tab {
@@ -922,10 +917,6 @@ body,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.plugin-frame-pill-muted {
-  background-color: transparent;
 }
 
 .plugin-list-footer {

@@ -16,7 +16,7 @@ import { SupersedeScreen } from './screens/supersede-screen.js';
 export type Route =
   | { name: 'first-decision' }
   | { name: 'decision-list' }
-  | { name: 'decision-create'; initialTarget?: 'frame' | 'file'; isFirstDecision?: boolean }
+  | { name: 'decision-create'; isFirstDecision?: boolean }
   | { name: 'decision-edit'; decisionId: string }
   | { name: 'decision-detail'; decisionId: string }
   | { name: 'decision-supersede'; decisionId: string };
@@ -177,13 +177,7 @@ export function App() {
       case 'first-decision':
         return <FirstDecisionScreen />;
       case 'decision-create':
-        return (
-          <DecisionFormScreen
-            mode="create"
-            initialTarget={activeRoute.initialTarget}
-            isFirstDecision={activeRoute.isFirstDecision}
-          />
-        );
+        return <DecisionFormScreen mode="create" isFirstDecision={activeRoute.isFirstDecision} />;
       case 'decision-edit':
         return <DecisionFormScreen mode="edit" decisionId={activeRoute.decisionId} />;
       case 'decision-detail':

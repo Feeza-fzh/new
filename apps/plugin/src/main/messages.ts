@@ -3,7 +3,11 @@
 
 import { MainToUiMessage, UiToMainMessage, type MainToUi } from '@ddl/shared';
 import { navigateToLinkedNode } from './navigation.js';
-import { readCurrentSelection, subscribeToSelectionChanges } from './selection.js';
+import {
+  readAvailableFrames,
+  readCurrentSelection,
+  subscribeToSelectionChanges,
+} from './selection.js';
 import { readStorageValue, writeStorageValue } from './storage.js';
 
 const FILE_KEY_STORAGE_KEY = 'ddl:fileKey';
@@ -91,6 +95,15 @@ export async function processUiMessage(raw: unknown): Promise<boolean> {
 
     case 'file:info': {
       await sendCurrentFileInfo();
+      return true;
+    }
+
+    case 'frames:list': {
+      const frames = await readAvailableFrames();
+      postToUi({
+        type: 'frames:list',
+        frames,
+      });
       return true;
     }
 

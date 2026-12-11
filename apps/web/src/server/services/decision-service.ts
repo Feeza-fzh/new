@@ -32,6 +32,12 @@ const DECISION_DETAIL_INCLUDE = {
 };
 
 function assertValidInitialLinks(links: DecisionCreate['links']): void {
+  // PO-approved override of DEC-1/N-30: every new decision must link to >= 1 specific frame.
+  if (links.length === 0) {
+    throw new AppError('VALIDATION', 'A decision must be linked to at least one frame', {
+      links: 'Select at least one frame from this Figma file',
+    });
+  }
   const seen = new Set<string>();
   for (const link of links) {
     const key = `${link.fileKey}\0${link.nodeId}`;
@@ -63,6 +69,17 @@ export async function createDecision(options: {
         throw new AppError('NOT_FOUND', 'Project not found');
       }
 
+      if (project.figmaFileKey !== null) {
+        const hasCrossFileLink = options.input.links.some(
+          (l) => l.fileKey !== project.figmaFileKey,
+        );
+        if (hasCrossFileLink) {
+          throw new AppError('VALIDATION', 'Linked frame must belong to the current Figma file', {
+            links: 'Frames must belong to this Figma file',
+          });
+        }
+      }
+
       if (user.plan === 'FREE') {
         const count = await tx.decision.count({ where: { userId: options.userId } });
         if (count >= config().FREE_TIER_MAX_DECISIONS) {
@@ -85,18 +102,15 @@ export async function createDecision(options: {
           constraints: options.input.constraints ?? null,
           status: options.input.status,
           decidedAt: options.input.decidedAt ? new Date(options.input.decidedAt) : new Date(),
-          links:
-            options.input.links.length > 0
-              ? {
-                  create: options.input.links.map((l) => ({
-                    fileKey: l.fileKey,
-                    pageId: l.pageId,
-                    nodeId: l.nodeId,
-                    nodeName: l.nodeName,
-                    nodeType: l.nodeType,
-                  })),
-                }
-              : undefined,
+          links: {
+            create: options.input.links.map((l) => ({
+              fileKey: l.fileKey,
+              pageId: l.pageId,
+              nodeId: l.nodeId,
+              nodeName: l.nodeName,
+              nodeType: l.nodeType,
+            })),
+          },
         },
       });
 

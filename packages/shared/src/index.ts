@@ -38,6 +38,7 @@ export {
   DecisionUpdate,
   EvidenceLink,
   FigmaLinkInput,
+  FrameNodeType,
   LinkRelinkInput,
   LinksAddInput,
   RevisionType,

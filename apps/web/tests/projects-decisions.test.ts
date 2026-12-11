@@ -99,7 +99,10 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
         pCtx,
       ),
       decisionCreatePost(
-        authReq('http://localhost/api/v1/projects/x/decisions', 'POST', bobToken, { title: 'Hi' }),
+        authReq('http://localhost/api/v1/projects/x/decisions', 'POST', bobToken, {
+          title: 'Hi',
+          links: [{ fileKey: 'f', pageId: 'p', nodeId: '1:1', nodeName: 'n', nodeType: 'FRAME' }],
+        }),
         pCtx,
       ),
       decisionGet(authReq('http://localhost/api/v1/decisions/x', 'GET', bobToken), dCtx),
@@ -165,10 +168,46 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     expect(relinkPrjRes.status).toBe(200);
     expect(((await relinkPrjRes.json()) as { figmaFileKey: string }).figmaFileKey).toBe('file-2');
 
-    // DEC-1: title-only create succeeds and writes CREATED revision (N-23).
+    // Decisions without a frame or linked to another Figma file are rejected with 400 VALIDATION.
+    const noFrameRes = await decisionCreatePost(
+      authReq(`http://localhost/api/v1/projects/${prj.id}/decisions`, 'POST', rawToken, {
+        title: 'Missing frame',
+        links: [],
+      }),
+      { params: Promise.resolve({ id: prj.id }) },
+    );
+    expect(noFrameRes.status).toBe(400);
+
+    const crossFileRes = await decisionCreatePost(
+      authReq(`http://localhost/api/v1/projects/${prj.id}/decisions`, 'POST', rawToken, {
+        title: 'Wrong file frame',
+        links: [
+          {
+            fileKey: 'other-file',
+            pageId: '0:1',
+            nodeId: '1:1',
+            nodeName: 'Foreign Frame',
+            nodeType: 'FRAME',
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: prj.id }) },
+    );
+    expect(crossFileRes.status).toBe(400);
+
+    // DEC-1 (PO frame-required rule): minimal create with title + same-file frame succeeds and writes CREATED revision (N-23).
     const decRes = await decisionCreatePost(
       authReq(`http://localhost/api/v1/projects/${prj.id}/decisions`, 'POST', rawToken, {
         title: 'Sticky bottom CTA',
+        links: [
+          {
+            fileKey: 'file-2',
+            pageId: '0:1',
+            nodeId: '10:1',
+            nodeName: 'Checkout Sheet',
+            nodeType: 'FRAME',
+          },
+        ],
       }),
       { params: Promise.resolve({ id: prj.id }) },
     );
@@ -321,8 +360,25 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     const db = await getTestDb();
     const user = await createUser();
     const { rawToken } = await createSessionRecord(db, { userId: user.id, kind: 'PLUGIN' });
-    const project = await createProject({ userId: user.id });
+    const project = await createProject({ userId: user.id, figmaFileKey: 'file-1' });
     const decision = await createDecision({ userId: user.id, projectId: project.id });
+
+    // Cross-file link add is rejected with 400 VALIDATION.
+    const crossAdd = await linksPost(
+      authReq(`http://localhost/api/v1/decisions/${decision.id}/links`, 'POST', rawToken, {
+        links: [
+          {
+            fileKey: 'wrong-file',
+            pageId: '0:1',
+            nodeId: '99:1',
+            nodeName: 'Foreign Frame',
+            nodeType: 'FRAME',
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: decision.id }) },
+    );
+    expect(crossAdd.status).toBe(400);
 
     // Add 19 links first.
     const nineteen = Array.from({ length: 19 }, (_, idx) => ({
@@ -371,6 +427,19 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     );
     expect(over20.status).toBe(400);
 
+    // Cross-file relink is rejected with 400 VALIDATION.
+    const crossRelink = await linkPatch(
+      authReq(`http://localhost/api/v1/links/${firstLinkId}`, 'PATCH', rawToken, {
+        fileKey: 'other-file',
+        pageId: '0:2',
+        nodeId: '9:9',
+        nodeName: 'Foreign Frame',
+        nodeType: 'COMPONENT',
+      }),
+      { params: Promise.resolve({ id: firstLinkId }) },
+    );
+    expect(crossRelink.status).toBe(400);
+
     // Relink (FIG-5) + Remove (FIG-7) write LINK_RELINKED & LINK_REMOVED revisions.
     const relinkRes = await linkPatch(
       authReq(`http://localhost/api/v1/links/${firstLinkId}`, 'PATCH', rawToken, {
@@ -389,6 +458,20 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
       { params: Promise.resolve({ id: firstLinkId }) },
     );
     expect(delLinkRes.status).toBe(204);
+
+    // Removing the last remaining frame link on a decision is blocked (400 VALIDATION).
+    const singleLinkDecision = await createDecision({ userId: user.id, projectId: project.id });
+    const soleLink = await createLink({
+      decisionId: singleLinkDecision.id,
+      fileKey: 'file-1',
+      nodeId: '50:1',
+    });
+    const delLastRes = await linkDelete(
+      authReq(`http://localhost/api/v1/links/${soleLink.id}`, 'DELETE', rawToken),
+      { params: Promise.resolve({ id: soleLink.id }) },
+    );
+    expect(delLastRes.status).toBe(400);
+    expect(await db.figmaLink.count({ where: { decisionId: singleLinkDecision.id } })).toBe(1);
 
     const revisions = await db.decisionRevision.findMany({
       where: { decisionId: decision.id },
@@ -551,7 +634,7 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     expect(file1b.status).toBe(201);
     expect(((await file1b.json()) as { id: string }).id).toBe(createdA.id);
 
-    // 3) Create frame-linked decision and whole-file (unlinked) decision inside file-key-A.
+    // 3) Create two frame-linked decisions on distinct frames inside file-key-A; file-level (unlinked) create is rejected.
     const frameDecRes = await decisionCreatePost(
       authReq(`http://localhost/api/v1/projects/${createdA.id}/decisions`, 'POST', rawToken, {
         title: 'Shipping sheet placement',
@@ -569,16 +652,33 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     );
     expect(frameDecRes.status).toBe(201);
 
-    const wholeFileDecRes = await decisionCreatePost(
+    const secondFrameDecRes = await decisionCreatePost(
       authReq(`http://localhost/api/v1/projects/${createdA.id}/decisions`, 'POST', rawToken, {
-        title: 'Use Inter typography across entire file',
+        title: 'Use Inter typography in header',
+        links: [
+          {
+            fileKey: 'file-key-A',
+            pageId: '0:1',
+            nodeId: '200:1',
+            nodeName: 'Checkout Header',
+            nodeType: 'COMPONENT',
+          },
+        ],
+      }),
+      { params: Promise.resolve({ id: createdA.id }) },
+    );
+    expect(secondFrameDecRes.status).toBe(201);
+
+    const rejectedFileLevelRes = await decisionCreatePost(
+      authReq(`http://localhost/api/v1/projects/${createdA.id}/decisions`, 'POST', rawToken, {
+        title: 'Unassigned decision',
         links: [],
       }),
       { params: Promise.resolve({ id: createdA.id }) },
     );
-    expect(wholeFileDecRes.status).toBe(201);
+    expect(rejectedFileLevelRes.status).toBe(400);
 
-    // scope=frame&nodeId=100:1 returns only the frame-linked decision.
+    // scope=frame&nodeId=100:1 returns only the decision linked to frame 100:1.
     const byFrameRes = await decisionsListGet(
       authReq(
         `http://localhost/api/v1/projects/${createdA.id}/decisions?scope=frame&nodeId=100:1`,
@@ -607,8 +707,8 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
     expect(emptyFrameRes.status).toBe(200);
     expect(((await emptyFrameRes.json()) as { totalCount: number }).totalCount).toBe(0);
 
-    // scope=file returns only the whole-file (unlinked) decision.
-    const wholeFileListRes = await decisionsListGet(
+    // scope=file is rejected with 400 VALIDATION (no file-level scope exists).
+    const fileScopeRes = await decisionsListGet(
       authReq(
         `http://localhost/api/v1/projects/${createdA.id}/decisions?scope=file`,
         'GET',
@@ -616,12 +716,6 @@ describe('Checkpoint 4: Projects, Decisions, Links, Supersede, and Search', () =
       ),
       { params: Promise.resolve({ id: createdA.id }) },
     );
-    expect(wholeFileListRes.status).toBe(200);
-    const wholeFileList = (await wholeFileListRes.json()) as {
-      items: Array<{ title: string }>;
-      totalCount: number;
-    };
-    expect(wholeFileList.totalCount).toBe(1);
-    expect(wholeFileList.items[0]?.title).toBe('Use Inter typography across entire file');
+    expect(fileScopeRes.status).toBe(400);
   });
 });

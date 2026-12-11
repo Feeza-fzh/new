@@ -75,7 +75,7 @@ export function DecisionDetailScreen({ decisionId }: { decisionId: string }) {
         pageId: n.pageId,
         nodeId: n.nodeId,
         nodeName: n.nodeName.slice(0, 200),
-        nodeType: n.nodeType.slice(0, 40),
+        nodeType: n.nodeType,
       })),
       token,
     );
@@ -84,19 +84,18 @@ export function DecisionDetailScreen({ decisionId }: { decisionId: string }) {
     void loadDetail();
   };
 
-  const handleRelinkLink = async (linkId: string) => {
-    const first = selectedNodes[0];
-    if (token === null || !fileKey || !first || busy) return;
+  const handleRelinkLink = async (linkId: string, replacement: SelectionNodeItem) => {
+    if (token === null || !fileKey || busy) return;
     setActionError(null);
     setBusy(true);
     const res = await relinkFigmaLink(
       linkId,
       {
         fileKey,
-        pageId: first.pageId,
-        nodeId: first.nodeId,
-        nodeName: first.nodeName.slice(0, 200),
-        nodeType: first.nodeType.slice(0, 40),
+        pageId: replacement.pageId,
+        nodeId: replacement.nodeId,
+        nodeName: replacement.nodeName.slice(0, 200),
+        nodeType: replacement.nodeType,
       },
       token,
     );
@@ -211,7 +210,7 @@ export function DecisionDetailScreen({ decisionId }: { decisionId: string }) {
           missingLinkIds={missingLinkIds}
           onNavigateLink={(link) => setPendingNavLinkId(link.id)}
           onAddLinks={(nodes) => void handleAddLinks(nodes)}
-          onRelinkLink={(linkId) => void handleRelinkLink(linkId)}
+          onRelinkLink={(linkId, replacement) => void handleRelinkLink(linkId, replacement)}
           onRemoveLink={(linkId) => void handleRemoveLink(linkId)}
         />
 

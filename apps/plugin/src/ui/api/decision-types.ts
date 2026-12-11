@@ -1,7 +1,7 @@
 // decision-types.ts – TypeScript shapes returned by the /api/v1 decision, link, and revision endpoints.
 // Inferred/composed from @ddl/shared primitives so plugin UI never imports from apps/web (A-04).
 
-import type { DecisionStatus, EvidenceLink, RevisionType } from '@ddl/shared';
+import type { DecisionStatus, EvidenceLink, FrameNodeType, RevisionType } from '@ddl/shared';
 
 export type FigmaLinkItem = {
   id: string;
@@ -70,7 +70,7 @@ export type DecisionListResponse = {
 export type SelectionNodeItem = {
   nodeId: string;
   nodeName: string;
-  nodeType: string;
+  nodeType: FrameNodeType;
   pageId: string;
   pageName: string;
 };

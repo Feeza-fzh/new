@@ -155,8 +155,6 @@ export function DecisionListScreen() {
   };
 
   const displayFileName = fileName.trim() || 'Untitled Figma file';
-  const createTarget: 'frame' | 'file' =
-    scope === 'file' ? 'file' : activeNode !== null ? 'frame' : 'file';
 
   const renderEmptyState = () => {
     if (hasFilters) {
@@ -193,7 +191,7 @@ export function DecisionListScreen() {
             <button
               type="button"
               className="plugin-btn-primary"
-              onClick={() => navigate({ name: 'decision-create', initialTarget: 'frame' })}
+              onClick={() => navigate({ name: 'decision-create' })}
             >
               New decision
             </button>
@@ -205,28 +203,13 @@ export function DecisionListScreen() {
       );
     }
 
-    if (scope === 'file') {
-      return (
-        <>
-          <p className="plugin-subtitle">No file-wide decisions recorded yet.</p>
-          <button
-            type="button"
-            className="plugin-btn-primary"
-            onClick={() => navigate({ name: 'decision-create', initialTarget: 'file' })}
-          >
-            New decision
-          </button>
-        </>
-      );
-    }
-
     return (
       <>
-        <p className="plugin-subtitle">Record your first decision for this Figma file.</p>
+        <p className="plugin-subtitle">Record a decision linked to a frame in this file.</p>
         <button
           type="button"
           className="plugin-btn-primary"
-          onClick={() => navigate({ name: 'decision-create', initialTarget: createTarget })}
+          onClick={() => navigate({ name: 'decision-create' })}
         >
           Record decision
         </button>
@@ -250,7 +233,7 @@ export function DecisionListScreen() {
             type="button"
             className="plugin-btn-primary plugin-btn-sm"
             disabled={!fileReady}
-            onClick={() => navigate({ name: 'decision-create', initialTarget: createTarget })}
+            onClick={() => navigate({ name: 'decision-create' })}
           >
             New decision
           </button>
@@ -341,7 +324,7 @@ export function DecisionListScreen() {
                         {item.links.length > 1 && <span>+{item.links.length - 1}</span>}
                       </span>
                     ) : (
-                      <span className="plugin-frame-pill plugin-frame-pill-muted">Whole file</span>
+                      <span className="plugin-badge-warn">Frame required</span>
                     )}
                   </div>
                   {item.replacedBy && (

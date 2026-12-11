@@ -14,9 +14,8 @@ const ALL_STATUSES: Array<{ value: DecisionStatus; label: string }> = [
 ];
 
 const SCOPE_OPTIONS: Array<{ value: DecisionScope; label: string }> = [
-  { value: 'all', label: 'All' },
+  { value: 'all', label: 'All frames' },
   { value: 'frame', label: 'Selected frame' },
-  { value: 'file', label: 'Whole file' },
 ];
 
 type Props = {

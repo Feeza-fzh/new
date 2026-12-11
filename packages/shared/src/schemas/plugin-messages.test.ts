@@ -25,6 +25,7 @@ describe('plugin message schemas (A-01, N-20, PRD 7.2)', () => {
 
   it('PRD 7.2, UI-1: UiToMainMessage accepts valid payloads including ui:resize', () => {
     expect(UiToMainMessage.safeParse({ type: 'selection:subscribe' }).success).toBe(true);
+    expect(UiToMainMessage.safeParse({ type: 'frames:list' }).success).toBe(true);
     expect(
       UiToMainMessage.safeParse({ type: 'link:navigate', pageId: '0:1', nodeId: '1:2' }).success,
     ).toBe(true);
@@ -37,7 +38,26 @@ describe('plugin message schemas (A-01, N-20, PRD 7.2)', () => {
   });
 
   it('A-01, N-20: MainToUiMessage rejects invalid and untyped payloads', () => {
-    const invalids = [null, undefined, [], {}, { type: 'unknown' }, { type: 'navigate:result' }];
+    const invalids = [
+      null,
+      undefined,
+      [],
+      {},
+      { type: 'unknown' },
+      { type: 'navigate:result' },
+      {
+        type: 'frames:list',
+        frames: [
+          { nodeId: '1:1', nodeName: 'Label', nodeType: 'TEXT', pageId: '0:1', pageName: 'P1' },
+        ],
+      },
+      {
+        type: 'selection:changed',
+        nodes: [
+          { nodeId: '1:1', nodeName: 'Group', nodeType: 'GROUP', pageId: '0:1', pageName: 'P1' },
+        ],
+      },
+    ];
     for (const invalid of invalids) {
       const result = MainToUiMessage.safeParse(invalid);
       expect(result.success).toBe(false);
@@ -50,6 +70,20 @@ describe('plugin message schemas (A-01, N-20, PRD 7.2)', () => {
     );
     expect(
       MainToUiMessage.safeParse({ type: 'file:info', fileKey: null, fileName: 'Untitled' }).success,
+    ).toBe(true);
+    expect(
+      MainToUiMessage.safeParse({
+        type: 'frames:list',
+        frames: [
+          {
+            nodeId: '10:1',
+            nodeName: 'Checkout',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Flows',
+          },
+        ],
+      }).success,
     ).toBe(true);
   });
 });

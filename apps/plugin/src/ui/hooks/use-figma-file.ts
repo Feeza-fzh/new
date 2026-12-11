@@ -13,6 +13,8 @@ export type FigmaFileState = {
   fileName: string;
   fileReady: boolean;
   selectedNodes: SelectionNodeItem[];
+  availableFrames: SelectionNodeItem[];
+  refreshFrames: () => void;
   workspaceId: string | null;
   fileDecisionCount: number | null;
   workspaceReady: boolean;
@@ -43,6 +45,7 @@ export function useFigmaFileState(options: {
   const [fileName, setFileName] = useState<string>('');
   const [fileReady, setFileReady] = useState(false);
   const [selectedNodes, setSelectedNodes] = useState<SelectionNodeItem[]>([]);
+  const [availableFrames, setAvailableFrames] = useState<SelectionNodeItem[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [fileDecisionCount, setFileDecisionCount] = useState<number | null>(null);
   const [workspaceForKey, setWorkspaceForKey] = useState<string | null>(null);
@@ -57,12 +60,18 @@ export function useFigmaFileState(options: {
   const currentFileMarker = fileReady ? (fileKey ?? '__no-file-key__') : null;
   const workspaceReady = currentFileMarker !== null && workspaceForKey === currentFileMarker;
 
+  const refreshFrames = useCallback(() => {
+    sendToMain({ type: 'frames:list' });
+  }, []);
+
   useEffect(() => {
     sendToMain({ type: 'file:info' });
     sendToMain({ type: 'selection:subscribe' });
+    sendToMain({ type: 'frames:list' });
 
     const refreshFileInfo = () => {
       sendToMain({ type: 'file:info' });
+      sendToMain({ type: 'frames:list' });
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -86,6 +95,8 @@ export function useFigmaFileState(options: {
         setFileDecisionCount(null);
         setWorkspaceForKey(null);
         setWorkspaceError(null);
+        setAvailableFrames([]);
+        sendToMain({ type: 'frames:list' });
       }
       setFileKey(msg.fileKey);
       setFileName(msg.fileName);
@@ -97,6 +108,13 @@ export function useFigmaFileState(options: {
     'selection:changed',
     useCallback((msg) => {
       setSelectedNodes(msg.nodes);
+    }, []),
+  );
+
+  usePluginMessage(
+    'frames:list',
+    useCallback((msg) => {
+      setAvailableFrames(msg.frames);
     }, []),
   );
 
@@ -186,6 +204,8 @@ export function useFigmaFileState(options: {
     fileName,
     fileReady,
     selectedNodes,
+    availableFrames,
+    refreshFrames,
     workspaceId,
     fileDecisionCount,
     workspaceReady,

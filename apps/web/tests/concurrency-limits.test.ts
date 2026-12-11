@@ -61,12 +61,30 @@ describe('BIL-1, N-01, N-02, N-07: free-tier limits and concurrent race safety',
           decisionCreatePost(
             bearerPost(`http://localhost/api/v1/projects/${p1.id}/decisions`, rawToken, {
               title: 'Race decision A',
+              links: [
+                {
+                  fileKey: p1.figmaFileKey ?? 'file-p1',
+                  pageId: '0:1',
+                  nodeId: '1:1',
+                  nodeName: 'Frame A',
+                  nodeType: 'FRAME',
+                },
+              ],
             }),
             { params: Promise.resolve({ id: p1.id }) },
           ),
           decisionCreatePost(
             bearerPost(`http://localhost/api/v1/projects/${p2.id}/decisions`, rawToken, {
               title: 'Race decision B',
+              links: [
+                {
+                  fileKey: p2.figmaFileKey ?? 'file-p2',
+                  pageId: '0:1',
+                  nodeId: '1:2',
+                  nodeName: 'Frame B',
+                  nodeType: 'FRAME',
+                },
+              ],
             }),
             { params: Promise.resolve({ id: p2.id }) },
           ),
@@ -169,6 +187,15 @@ describe('BIL-1, N-01, N-02, N-07: free-tier limits and concurrent race safety',
     const blockedCreate = await decisionCreatePost(
       bearerPost(`http://localhost/api/v1/projects/${project.id}/decisions`, rawToken, {
         title: 'Blocked new',
+        links: [
+          {
+            fileKey: project.figmaFileKey ?? 'file-over',
+            pageId: '0:1',
+            nodeId: '9:1',
+            nodeName: 'Blocked Frame',
+            nodeType: 'FRAME',
+          },
+        ],
       }),
       { params: Promise.resolve({ id: project.id }) },
     );

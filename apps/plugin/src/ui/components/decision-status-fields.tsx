@@ -1,11 +1,15 @@
-// decision-status-fields.tsx – title, status, date, status reason, and frame vs. overall-file scope (DEC-1, STA-1..2,5, FIG-2).
+// decision-status-fields.tsx – title, status, date, status reason, and required Figma frame association (DEC-1, STA-1..2,5, FIG-2).
 
+import { useState } from 'react';
 import { DecisionStatus, type FigmaLinkInput } from '@ddl/shared';
 import type { SelectionNodeItem } from '../api/decision-types.js';
+import { useFigmaFile } from '../hooks/use-figma-file.js';
 import { NodeTypeIcon } from './node-type-icon.js';
 import { SelectionPicker } from './selection-picker.js';
 
-export type DecisionTarget = 'frame' | 'file';
+export type EditableFrameLink = FigmaLinkInput & {
+  existingLinkId?: string;
+};
 
 const STATUS_OPTIONS: Array<{ value: DecisionStatus; label: string }> = [
   { value: 'PROPOSED', label: 'Proposed' },
@@ -17,8 +21,6 @@ const STATUS_OPTIONS: Array<{ value: DecisionStatus; label: string }> = [
 type Props = {
   isCreate: boolean;
   originalStatus: DecisionStatus;
-  target: DecisionTarget;
-  onTargetChange: (target: DecisionTarget) => void;
   title: string;
   onTitleChange: (val: string) => void;
   status: DecisionStatus;
@@ -29,12 +31,20 @@ type Props = {
   statusReason: string;
   onStatusReasonChange: (val: string) => void;
   fieldErrors: Record<string, string>;
-  links: FigmaLinkInput[];
+  links: EditableFrameLink[];
   onAttachNodes: (nodes: SelectionNodeItem[]) => void;
+  onReplaceLink: (nodeId: string, replacement: SelectionNodeItem) => void;
   onRemoveLink: (nodeId: string) => void;
 };
 
 export function DecisionStatusFields(props: Props) {
+  const { selectedNodes, availableFrames } = useFigmaFile();
+  const [changingNodeId, setChangingNodeId] = useState<string | null>(null);
+
+  const linkedNodeIds = props.links.map((l) => l.nodeId);
+  const canRemoveLinks = props.isCreate || props.links.length > 1;
+  const primaryCanvasFrame = selectedNodes[0] ?? null;
+
   return (
     <div className="plugin-form-section">
       <div className="plugin-field">
@@ -113,66 +123,50 @@ export function DecisionStatusFields(props: Props) {
         </div>
       )}
 
-      {props.isCreate && (
-        <div className="plugin-field">
-          <span className="plugin-label">Applies to</span>
-          <div className="plugin-target-toggle" role="group" aria-label="Decision target">
-            <button
-              type="button"
-              aria-pressed={props.target === 'frame'}
-              className={
-                props.target === 'frame'
-                  ? 'plugin-scope-tab plugin-scope-tab-active'
-                  : 'plugin-scope-tab'
-              }
-              onClick={() => props.onTargetChange('frame')}
-            >
-              Selected frame(s)
-            </button>
-            <button
-              type="button"
-              aria-pressed={props.target === 'file'}
-              className={
-                props.target === 'file'
-                  ? 'plugin-scope-tab plugin-scope-tab-active'
-                  : 'plugin-scope-tab'
-              }
-              onClick={() => props.onTargetChange('file')}
-            >
-              Overall Figma file
-            </button>
-          </div>
+      <div className="plugin-field">
+        <span className="plugin-label">Linked frame(s)</span>
 
-          {props.target === 'file' ? (
-            <p className="plugin-caption">
-              Saved at the Figma file level without linking a specific frame.
-            </p>
-          ) : (
-            <>
-              <SelectionPicker
-                actionLabel="Link selected nodes"
-                onAttachSelection={props.onAttachNodes}
-              />
-              {props.links.length > 0 && (
-                <div className="plugin-link-list">
-                  {props.links.map((l) => (
-                    <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-link-row">
-                      <div className="plugin-row-between">
-                        <span
-                          className="plugin-caption"
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 'var(--spacing-system-extra-small-spacing)',
-                            minWidth: 0,
-                            overflowWrap: 'anywhere',
-                          }}
+        {props.links.length > 0 ? (
+          <div className="plugin-link-list">
+            {props.links.map((l) => {
+              const isChanging = changingNodeId === l.nodeId;
+              const replacementOptions = availableFrames.filter(
+                (f) => f.nodeId === l.nodeId || !linkedNodeIds.includes(f.nodeId),
+              );
+              const canUseCanvasReplacement =
+                primaryCanvasFrame !== null &&
+                primaryCanvasFrame.nodeId !== l.nodeId &&
+                !linkedNodeIds.includes(primaryCanvasFrame.nodeId);
+
+              return (
+                <div key={`${l.fileKey}-${l.nodeId}`} className="plugin-link-row">
+                  <div className="plugin-row-between">
+                    <span
+                      className="plugin-caption"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 'var(--spacing-system-extra-small-spacing)',
+                        minWidth: 0,
+                        overflowWrap: 'anywhere',
+                      }}
+                    >
+                      <NodeTypeIcon nodeType={l.nodeType} />
+                      <span>
+                        {l.nodeName} ({l.nodeType})
+                      </span>
+                    </span>
+                    <div className="plugin-item-actions">
+                      {!props.isCreate && (
+                        <button
+                          type="button"
+                          className="plugin-btn-ghost plugin-btn-sm"
+                          onClick={() => setChangingNodeId(isChanging ? null : l.nodeId)}
                         >
-                          <NodeTypeIcon nodeType={l.nodeType} />
-                          <span>
-                            {l.nodeName} ({l.nodeType})
-                          </span>
-                        </span>
+                          {isChanging ? 'Done' : 'Change frame'}
+                        </button>
+                      )}
+                      {canRemoveLinks && (
                         <button
                           type="button"
                           className="plugin-btn-ghost-danger plugin-btn-sm"
@@ -180,15 +174,71 @@ export function DecisionStatusFields(props: Props) {
                         >
                           Remove
                         </button>
-                      </div>
+                      )}
                     </div>
-                  ))}
+                  </div>
+
+                  {isChanging && (
+                    <div className="plugin-field">
+                      {replacementOptions.length > 0 && (
+                        <select
+                          aria-label={`Replace frame ${l.nodeName}`}
+                          className="plugin-select"
+                          value={l.nodeId}
+                          onChange={(e) => {
+                            const nextFrame = replacementOptions.find(
+                              (f) => f.nodeId === e.target.value,
+                            );
+                            if (nextFrame && nextFrame.nodeId !== l.nodeId) {
+                              props.onReplaceLink(l.nodeId, nextFrame);
+                              setChangingNodeId(null);
+                            }
+                          }}
+                        >
+                          {replacementOptions.map((frame) => (
+                            <option key={frame.nodeId} value={frame.nodeId}>
+                              {frame.nodeName || frame.nodeId} ({frame.pageName})
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      <button
+                        type="button"
+                        className="plugin-btn-secondary plugin-btn-sm"
+                        disabled={!canUseCanvasReplacement}
+                        onClick={() => {
+                          if (primaryCanvasFrame && canUseCanvasReplacement) {
+                            props.onReplaceLink(l.nodeId, primaryCanvasFrame);
+                            setChangingNodeId(null);
+                          }
+                        }}
+                      >
+                        {primaryCanvasFrame
+                          ? `Use selected: ${primaryCanvasFrame.nodeName || primaryCanvasFrame.nodeId}`
+                          : 'Select a frame on canvas to replace'}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
-            </>
-          )}
-        </div>
-      )}
+              );
+            })}
+          </div>
+        ) : (
+          <p className="plugin-caption">
+            Required: select at least one frame from this Figma file.
+          </p>
+        )}
+
+        <SelectionPicker
+          actionLabel={props.isCreate ? 'Link selected frame(s)' : 'Add selected frame(s)'}
+          excludeNodeIds={linkedNodeIds}
+          onAttachSelection={props.onAttachNodes}
+        />
+
+        {props.fieldErrors['links'] && (
+          <span className="plugin-field-error">{props.fieldErrors['links']}</span>
+        )}
+      </div>
     </div>
   );
 }

@@ -21,10 +21,24 @@ export async function addDecisionLinks(options: {
   return db.$transaction(async (tx) => {
     const decision = await tx.decision.findFirst({
       where: { id: options.decisionId, userId: options.userId },
-      include: { links: true },
+      include: {
+        links: true,
+        project: { select: { figmaFileKey: true } },
+      },
     });
     if (!decision) {
       throw new AppError('NOT_FOUND', 'Decision not found');
+    }
+
+    if (decision.project.figmaFileKey !== null) {
+      const hasCrossFileLink = options.links.some(
+        (l) => l.fileKey !== decision.project.figmaFileKey,
+      );
+      if (hasCrossFileLink) {
+        throw new AppError('VALIDATION', 'Linked frame must belong to the current Figma file', {
+          links: 'Frames must belong to this Figma file',
+        });
+      }
     }
 
     if (decision.links.length + options.links.length > MAX_LINKS_PER_DECISION) {
@@ -86,10 +100,27 @@ export async function relinkFigmaLink(options: {
   return db.$transaction(async (tx) => {
     const existing = await tx.figmaLink.findFirst({
       where: { id: options.linkId, decision: { userId: options.userId } },
-      include: { decision: { select: { id: true, projectId: true } } },
+      include: {
+        decision: {
+          select: {
+            id: true,
+            projectId: true,
+            project: { select: { figmaFileKey: true } },
+          },
+        },
+      },
     });
     if (!existing) {
       throw new AppError('NOT_FOUND', 'Link not found');
+    }
+
+    if (
+      existing.decision.project.figmaFileKey !== null &&
+      options.input.fileKey !== existing.decision.project.figmaFileKey
+    ) {
+      throw new AppError('VALIDATION', 'Linked frame must belong to the current Figma file', {
+        fileKey: 'Frame must belong to this Figma file',
+      });
     }
 
     const duplicate = await tx.figmaLink.findFirst({
@@ -156,6 +187,18 @@ export async function removeFigmaLink(options: { userId: string; linkId: string 
     });
     if (!existing) {
       throw new AppError('NOT_FOUND', 'Link not found');
+    }
+
+    // PO-approved override of FIG-7: lock Decision row and block removing the last remaining frame link.
+    await tx.$queryRaw`SELECT id FROM "Decision" WHERE id = ${existing.decisionId} FOR UPDATE`;
+    const remainingCount = await tx.figmaLink.count({
+      where: { decisionId: existing.decisionId },
+    });
+    if (remainingCount <= 1) {
+      throw new AppError(
+        'VALIDATION',
+        'A decision must stay linked to at least one frame. Relink it to another frame instead.',
+      );
     }
 
     await tx.figmaLink.delete({ where: { id: existing.id } });
