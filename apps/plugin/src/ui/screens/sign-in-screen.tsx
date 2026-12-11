@@ -34,8 +34,12 @@ export function SignInScreen() {
   }, []);
 
   const openInBrowser = useCallback((url: string) => {
-    // A-01, A-02: open external URL solely via Figma main thread to avoid opening duplicate tabs.
+    // A-01, A-02: Figma's figma.openExternal handles https:// in production,
+    // but blocks non-HTTPS http://localhost URLs in local dev; fall back to window.open for http:// only.
     sendToMain({ type: 'open:external', url });
+    if (url.startsWith('http://')) {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   }, []);
 
   const startLoginFlow = useCallback(async () => {
