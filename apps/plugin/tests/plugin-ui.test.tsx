@@ -63,7 +63,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
 
   beforeEach(() => {
     cleanups = [];
-    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => { });
+    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
   });
 
   afterEach(async () => {

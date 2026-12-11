@@ -123,9 +123,7 @@ async function syncEditedFrameLinks(options: {
     }
   }
 
-  const toRemoveIds = options.originalLinks
-    .filter((l) => !keptIds.has(l.id))
-    .map((l) => l.id);
+  const toRemoveIds = options.originalLinks.filter((l) => !keptIds.has(l.id)).map((l) => l.id);
 
   // Add and relink before removing any extra links so a decision never drops to 0 links.
   if (toAdd.length > 0) {
@@ -222,7 +220,9 @@ export function DecisionFormScreen(props: Props) {
       links.length > 0 ||
       Object.values(textValues).some((v) => v.length > 0)
     ) {
-      const plainLinks: FigmaLinkInput[] = links.map(({ existingLinkId: _ignored, ...rest }) => rest);
+      const plainLinks: FigmaLinkInput[] = links.map(
+        ({ existingLinkId: _ignored, ...rest }) => rest,
+      );
       saveDraft({ title, ...textValues, status, decidedAtDate, evidenceLinks, links: plainLinks });
     }
   }, [
