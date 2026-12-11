@@ -13,23 +13,65 @@ type MockNode = {
   name: string;
   type: string;
   parent: MockNode | null;
+  children?: MockNode[];
+  loadAsync?: ReturnType<typeof vi.fn>;
 };
 
 function createMockFigma() {
   const storage = new Map<string, unknown>();
   const listeners = new Map<string, Set<() => void>>();
 
-  const pageA: MockNode = { id: '0:1', name: 'Page 1', type: 'PAGE', parent: null };
-  const pageB: MockNode = { id: '0:2', name: 'Page 2', type: 'PAGE', parent: null };
+  const pageA: MockNode = {
+    id: '0:1',
+    name: 'Page 1',
+    type: 'PAGE',
+    parent: null,
+    children: [],
+    loadAsync: vi.fn(async () => {}),
+  };
+  const pageB: MockNode = {
+    id: '0:2',
+    name: 'Page 2',
+    type: 'PAGE',
+    parent: null,
+    children: [],
+    loadAsync: vi.fn(async () => {}),
+  };
   const frame1: MockNode = { id: '1:10', name: 'Hero Frame', type: 'FRAME', parent: pageA };
   const group1: MockNode = { id: '1:11', name: 'Inner Group', type: 'GROUP', parent: frame1 };
+  const section1: MockNode = {
+    id: '1:20',
+    name: 'Checkout Section',
+    type: 'SECTION',
+    parent: pageA,
+    children: [],
+  };
+  const nestedScreen: MockNode = {
+    id: '1:21',
+    name: 'Payment Screen',
+    type: 'FRAME',
+    parent: section1,
+  };
+  section1.children = [nestedScreen];
+  pageA.children = [frame1, section1];
+
+  const componentB: MockNode = {
+    id: '2:10',
+    name: 'Primary Button',
+    type: 'COMPONENT',
+    parent: pageB,
+  };
   const button2: MockNode = { id: '2:20', name: 'CTA Button', type: 'INSTANCE', parent: pageB };
+  pageB.children = [componentB, button2];
 
   const nodeMap = new Map<string, MockNode>([
     [pageA.id, pageA],
     [pageB.id, pageB],
     [frame1.id, frame1],
     [group1.id, group1],
+    [section1.id, section1],
+    [nestedScreen.id, nestedScreen],
+    [componentB.id, componentB],
     [button2.id, button2],
   ]);
 
@@ -38,6 +80,7 @@ function createMockFigma() {
     fileKey: 'file-key-123' as string | undefined,
     root: {
       name: 'Checkout Redesign',
+      children: [pageA, pageB],
       getPluginData: vi.fn((key: string) => pluginData.get(key) ?? ''),
       setPluginData: vi.fn((key: string, value: string) => {
         pluginData.set(key, value);
@@ -46,6 +89,8 @@ function createMockFigma() {
     currentPage: {
       id: pageA.id,
       name: pageA.name,
+      type: 'PAGE',
+      children: pageA.children,
       selection: [group1] as MockNode[],
     },
     ui: {
@@ -133,30 +178,73 @@ describe('main thread message handlers (A-01, A-02, L-04, N-15, N-20, N-28, T-08
     expect(mockFigma.ui.postMessage).not.toHaveBeenCalled();
   });
 
-  it('FIG-1, PRD 7.2: selection:subscribe sends initial selection and updates on selectionchange', async () => {
+  it('FIG-1, PRD 7.2: selection:subscribe resolves nested layers to enclosing frame and ignores non-frame canvas nodes', async () => {
     const ok = await processUiMessage({ type: 'selection:subscribe' });
     expect(ok).toBe(true);
 
     expect(mockFigma.ui.postMessage).toHaveBeenCalledTimes(1);
     const firstPayload = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0]);
+    // Selecting Inner Group (GROUP) inside Hero Frame (FRAME) resolves to Hero Frame.
     expect(firstPayload).toEqual({
       type: 'selection:changed',
       nodes: [
         {
-          nodeId: '1:11',
-          nodeName: 'Inner Group',
-          nodeType: 'GROUP',
+          nodeId: '1:10',
+          nodeName: 'Hero Frame',
+          nodeType: 'FRAME',
           pageId: '0:1',
           pageName: 'Page 1',
         },
       ],
     });
 
-    mockFigma.currentPage.selection = [];
+    // Selecting a loose INSTANCE directly on a page (no enclosing frame) emits an empty list.
+    mockFigma.currentPage.selection = [mockFigma.nodes.button2];
     mockFigma.emit('selectionchange');
     expect(mockFigma.ui.postMessage).toHaveBeenCalledTimes(2);
     const secondPayload = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[1]?.[0]);
     expect(secondPayload).toEqual({ type: 'selection:changed', nodes: [] });
+  });
+
+  it('FIG-1, L-04: frames:list loads other pages asynchronously and returns valid frame types only', async () => {
+    const ok = await processUiMessage({ type: 'frames:list' });
+    expect(ok).toBe(true);
+    expect(mockFigma.nodes.pageB.loadAsync).toHaveBeenCalledTimes(1);
+
+    const payload = MainToUiMessage.parse(mockFigma.ui.postMessage.mock.calls[0]?.[0]);
+    expect(payload).toEqual({
+      type: 'frames:list',
+      frames: [
+        {
+          nodeId: '1:10',
+          nodeName: 'Hero Frame',
+          nodeType: 'FRAME',
+          pageId: '0:1',
+          pageName: 'Page 1',
+        },
+        {
+          nodeId: '1:20',
+          nodeName: 'Checkout Section',
+          nodeType: 'SECTION',
+          pageId: '0:1',
+          pageName: 'Page 1',
+        },
+        {
+          nodeId: '1:21',
+          nodeName: 'Payment Screen',
+          nodeType: 'FRAME',
+          pageId: '0:1',
+          pageName: 'Page 1',
+        },
+        {
+          nodeId: '2:10',
+          nodeName: 'Primary Button',
+          nodeType: 'COMPONENT',
+          pageId: '0:2',
+          pageName: 'Page 2',
+        },
+      ],
+    });
   });
 
   it('A5: file:info returns figma.fileKey when present, or stable per-document pluginData UUID fallback, and pushes live figma.root.name updates on activity', async () => {

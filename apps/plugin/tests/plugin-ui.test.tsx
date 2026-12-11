@@ -603,7 +603,19 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
                 status: 'ACCEPTED',
                 decidedAt: new Date().toISOString(),
                 replacedById: null,
-                links: [],
+                links: [
+                  {
+                    id: 'lnk-existing',
+                    decisionId: 'dec-existing',
+                    fileKey: 'file-a',
+                    pageId: '0:1',
+                    nodeId: '1:1',
+                    nodeName: 'Pricing Card',
+                    nodeType: 'FRAME',
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                  },
+                ],
                 createdAt: new Date().toISOString(),
                 updatedAt: new Date().toISOString(),
               },
@@ -639,9 +651,11 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       });
     });
 
-    // Returning user on File A (>= 1 decisions) goes straight to the decisions dashboard.
+    // Returning user on File A (>= 1 decisions) goes straight to the decisions dashboard with frame names shown.
     expect(mounted.container.textContent).toContain('Marketing Site');
     expect(mounted.container.textContent).toContain('Use flat hairline borders');
+    expect(mounted.container.textContent).toContain('Pricing Card');
+    expect(mounted.container.textContent).not.toContain('Whole file');
     expect(mounted.container.querySelector('[aria-label="Search decisions"]')).not.toBeNull();
     expect(mounted.container.textContent).not.toContain('Document your first decision');
 

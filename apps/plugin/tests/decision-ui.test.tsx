@@ -255,10 +255,37 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       dispatchMainMessage({ type: 'file:info', fileKey: 'open-file-key', fileName: 'Open File' });
     });
 
-    // Signed-in user on an empty Figma file lands on the dedicated first-decision screen.
+    // Signed-in user on an empty Figma file lands on the dedicated first-decision screen with frame-specific copy.
     expect(mounted.container.textContent).toContain('Open File');
     expect(mounted.container.textContent).toContain('Document your first decision');
+    expect(mounted.container.textContent).toContain(
+      'Record why a design choice was made and link it to a specific frame in your Figma file.',
+    );
+    expect(mounted.container.textContent).not.toContain('overall document');
     expect(mounted.container.querySelector('[aria-label="Search decisions"]')).toBeNull();
+
+    // Provide frames from the open Figma file.
+    await act(async () => {
+      dispatchMainMessage({
+        type: 'frames:list',
+        frames: [
+          {
+            nodeId: '10:1',
+            nodeName: 'Card Frame',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Checkout Page',
+          },
+          {
+            nodeId: '10:2',
+            nodeName: 'Order Summary',
+            nodeType: 'FRAME',
+            pageId: '0:1',
+            pageName: 'Checkout Page',
+          },
+        ],
+      });
+    });
 
     // Opening the form and clicking Back returns to FirstDecisionScreen.
     await act(async () => {
@@ -288,14 +315,20 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       });
     });
     expect(mounted.container.textContent).toContain('Draft restored.');
+    expect(mounted.container.textContent).not.toContain('Overall Figma file');
     expect((mounted.container.querySelector('#decision-title') as HTMLInputElement).value).toBe(
       'Restored Draft Title',
     );
 
-    // Switch target to Selected frame(s), then live selection links selected node (FIG-1, FIG-2).
+    // Submitting without selecting a frame is blocked with clear inline validation.
     await act(async () => {
-      buttonByText(mounted.container, 'Selected frame(s)')?.click();
+      buttonByText(mounted.container, 'Save decision')?.click();
     });
+    expect(mounted.container.textContent).toContain(
+      'Select at least one frame from this Figma file.',
+    );
+
+    // Live selection links selected frame (FIG-1, FIG-2).
     await act(async () => {
       dispatchMainMessage({
         type: 'selection:changed',
@@ -312,7 +345,7 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
     });
     expect(mounted.container.textContent).toContain('Figma selection (1)');
     await act(async () => {
-      buttonByText(mounted.container, 'Link selected nodes')?.click();
+      buttonByText(mounted.container, 'Link selected frame(s)')?.click();
     });
 
     // DEC-4: reject non-http URL, accept https URL.
@@ -353,8 +386,9 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
     expect(mounted.container.textContent).toContain('Restored Draft Title');
     expect(mounted.container.textContent).toContain('Card Frame');
 
-    // DET-1: empty optional fields (e.g. "Alternatives considered") are hidden.
+    // DET-1: empty optional fields (e.g. "Alternatives considered") are hidden; sole frame link cannot be removed.
     expect(mounted.container.textContent).not.toContain('Alternatives considered');
+    expect(buttonByText(mounted.container, 'Remove')).toBeUndefined();
 
     // FIG-4, N-28: clicking link sends link:navigate; 'missing' shows "Node not found" and keeps link.
     const navLinkBtn = Array.from(mounted.container.querySelectorAll('button')).find((b) =>
@@ -415,14 +449,27 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
     });
     expect(mounted.container.textContent).toContain('STATUS_CHANGED');
 
-    // Re-open Edit on the now-REVISITED decision: no reason field required when status stays REVISITED.
+    // Re-open Edit on the now-REVISITED decision: no reason field required when status stays REVISITED,
+    // and user can change the associated frame right inside Edit mode without removing it.
     await act(async () => {
       buttonByText(mounted.container, 'Edit')?.click();
     });
     expect(mounted.container.querySelector('#status-reason')).toBeNull();
+    expect(buttonByText(mounted.container, 'Remove')).toBeUndefined();
     await act(async () => {
-      buttonByText(mounted.container, 'Cancel')?.click();
+      buttonByText(mounted.container, 'Change frame')?.click();
     });
+    const replaceSelect = mounted.container.querySelector(
+      '[aria-label="Replace frame New Card"]',
+    ) as HTMLSelectElement;
+    expect(replaceSelect).not.toBeNull();
+    await act(async () => {
+      setFieldValue(replaceSelect, '10:2');
+    });
+    await act(async () => {
+      buttonByText(mounted.container, 'Save decision')?.click();
+    });
+    expect(mounted.container.textContent).toContain('Order Summary');
 
     // STA-3, N-25: Supersede screen excludes self from replacement dropdown.
     await act(async () => {
@@ -436,21 +483,15 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       buttonByText(mounted.container, 'Cancel')?.click();
     });
 
-    // Return to log and test Overall Figma file decision creation + Whole file filter.
+    // Return to dashboard: frame name displayed, no Whole file scope button exists.
     await act(async () => {
       buttonByText(mounted.container, 'Back')?.click();
     });
-    expect(mounted.container.textContent).toContain('New Card');
+    expect(mounted.container.textContent).toContain('Order Summary');
+    expect(buttonByText(mounted.container, 'Whole file')).toBeUndefined();
+    expect(buttonByText(mounted.container, 'All frames')).toBeTruthy();
 
-    await act(async () => {
-      buttonByText(mounted.container, 'Whole file')?.click();
-    });
-    expect(mounted.container.textContent).toContain('No file-wide decisions recorded yet.');
-
-    // Switch back to All, open dec-1, and test EDT-2 / N-40 delete confirmation dialog.
-    await act(async () => {
-      buttonByText(mounted.container, 'All')?.click();
-    });
+    // Open dec-1 and test EDT-2 / N-40 delete confirmation dialog.
     await act(async () => {
       buttonByText(mounted.container, 'Restored Draft Title')?.click();
     });
@@ -464,7 +505,9 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       ).find((b) => b.textContent?.trim() === 'Delete') as HTMLButtonElement | undefined;
       dialogDelete?.click();
     });
-    expect(mounted.container.textContent).toContain('Record your first decision');
+    expect(mounted.container.textContent).toContain(
+      'Record a decision linked to a frame in this file.',
+    );
 
     // LOG-6: searching with no matches shows "Clear filters".
     const searchInput = mounted.container.querySelector(
