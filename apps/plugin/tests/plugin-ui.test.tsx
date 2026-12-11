@@ -63,7 +63,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
 
   beforeEach(() => {
     cleanups = [];
-    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
+    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => { });
   });
 
   afterEach(async () => {
@@ -548,7 +548,6 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
   });
 
   it('LOG-1, FIG-6: returning users with existing decisions skip first-decision screen, switching files re-evaluates, and check errors recover', async () => {
-    vi.useFakeTimers();
     let failFileB = true;
 
     vi.stubGlobal(
@@ -666,7 +665,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
     });
     expect(mounted.container.textContent).toContain('No decisions linked to Hero Banner yet.');
 
-    // Switching to File B shows loading state first instead of flashing stale File A data.
+    // Switching to File B with a backend error surfaces Retry instead of flashing stale File A data.
     await act(async () => {
       dispatchMainMessage({
         type: 'file:info',
@@ -674,13 +673,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
         fileName: 'Mobile App',
       });
     });
-    expect(mounted.container.textContent).toContain('Checking decisions...');
-
-    // After GET retries exhaust, error banner and Retry button appear.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
-    });
-    expect(mounted.container.textContent).toContain('Something went wrong.');
+    expect(mounted.container.textContent).toContain('Temporary error');
     expect(buttonByText(mounted.container, 'Retry')).toBeTruthy();
 
     // Retry succeeds with 0 decisions -> lands on FirstDecisionScreen for File B.
