@@ -192,9 +192,7 @@ export function DecisionFilterBar(props: Props) {
                         <span className={`plugin-filter-dot ${s.dotClass}`} aria-hidden="true" />
                         <span>{s.label}</span>
                       </span>
-                      <span className="plugin-filter-option-check">
-                        {active && <CheckIcon />}
-                      </span>
+                      <span className="plugin-filter-option-check">{active && <CheckIcon />}</span>
                     </button>
                   );
                 })}
