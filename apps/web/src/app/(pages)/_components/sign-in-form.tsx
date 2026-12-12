@@ -144,9 +144,7 @@ export function SignInForm({
         <>
           <header className="auth-header">
             <h1 className="auth-title">Sign In</h1>
-            <p className="auth-subtitle">
-              Sign in to access your private Design Decision Log in Figma.
-            </p>
+            <p className="auth-subtitle">Sign in to access Motiv in Figma.</p>
           </header>
 
           {errorMsg ? <AuthAlert kind="error" message={errorMsg} /> : null}

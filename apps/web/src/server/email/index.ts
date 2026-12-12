@@ -29,7 +29,7 @@ export class ConsoleEmailSender implements EmailSender {
     }
     if (config().NODE_ENV === 'development') {
       process.stdout.write(
-        `[DEV EMAIL] Password reset (expires in ${payload.expiresInMinutes}m): ${payload.resetUrl}\n`,
+        `[DEV EMAIL] Motiv password reset (expires in ${payload.expiresInMinutes}m): ${payload.resetUrl}\n`,
       );
     }
   }

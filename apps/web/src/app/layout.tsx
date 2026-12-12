@@ -3,7 +3,7 @@ import './tokens.css';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Design Decision Log',
+  title: 'Motiv',
 };
 
 export default function RootLayout({ children }: { readonly children: React.ReactNode }) {

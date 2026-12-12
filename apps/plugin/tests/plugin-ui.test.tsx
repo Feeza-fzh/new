@@ -215,6 +215,8 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
       });
     });
 
+    expect(mounted.container.textContent).toContain('Sign in to Motiv');
+    expect(mounted.container.textContent).not.toContain('Design Decision Log');
     const loginBtn = buttonByText(mounted.container, 'Log in');
     expect(loginBtn).toBeTruthy();
     await act(async () => {

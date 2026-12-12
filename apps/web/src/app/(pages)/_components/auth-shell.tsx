@@ -25,7 +25,7 @@ export function AuthShell({ children }: { readonly children: ReactNode }) {
       <div className="auth-plain">
         <div className="auth-brand">
           <BrandMark />
-          <span className="auth-brand-name">Design Decision Log</span>
+          <span className="auth-brand-name">Motiv</span>
         </div>
         {children}
       </div>

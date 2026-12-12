@@ -1,6 +1,6 @@
-# Design Decision Log — Figma Plugin
+# Motiv
 
-Figma plugin client for Design Decision Log (`apps/plugin`).
+Figma plugin client for Motiv (`apps/plugin`).
 
 ## Requirements
 

@@ -45,16 +45,16 @@ export function DeviceApprovalPanel({
   return (
     <main className="auth-shell">
       <section className="auth-card">
-        <h1 className="auth-title">Figma plugin authentication</h1>
+        <h1 className="auth-title">Connect Motiv</h1>
         <p className="auth-subtitle">Signed in as {userEmail}</p>
 
         {status === 'connecting' ? (
-          <p className="auth-subtitle">Connecting your Figma plugin...</p>
+          <p className="auth-subtitle">Connecting Motiv in Figma...</p>
         ) : null}
 
         {status === 'connected' ? (
           <p className="auth-success">
-            Plugin connected. You may close this tab and return to Figma.
+            Motiv is connected. You may close this tab and return to Figma.
           </p>
         ) : null}
 
@@ -66,7 +66,7 @@ export function DeviceApprovalPanel({
 
         {status === 'idle' ? (
           <p className="auth-subtitle">
-            Your account is ready. Return to Figma and click Log in to connect the plugin.
+            Your account is ready. Return to Figma and click Log in to connect Motiv.
           </p>
         ) : null}
 

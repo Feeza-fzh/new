@@ -125,7 +125,7 @@ export function SignInScreen() {
             <span className="plugin-brand-mark">
               <BrandMarkIcon />
             </span>
-            <h1 className="plugin-title">Sign in to Design Decision Log</h1>
+            <h1 className="plugin-title">Sign in to Motiv</h1>
             {sessionNotice !== null && <ErrorBanner message={sessionNotice} />}
             <button
               type="button"
