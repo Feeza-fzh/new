@@ -504,6 +504,8 @@ describe('File-first decision log, frame/whole-file creation, drafts, detail, li
       buttonByText(mounted.container, 'Back')?.click();
     });
     expect(mounted.container.textContent).toContain('Order Summary');
+    expect(mounted.container.textContent).not.toContain('No frame selected');
+    expect(mounted.container.textContent).not.toContain('1 decision');
     expect(buttonByText(mounted.container, 'Whole file')).toBeUndefined();
     expect(buttonByText(mounted.container, 'All frames')).toBeTruthy();
     expect(mounted.container.querySelector('[aria-label="From date"]')).toBeNull();

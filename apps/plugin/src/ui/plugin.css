@@ -861,27 +861,11 @@ body,
   flex-shrink: 0;
 }
 
-.plugin-context-bar {
-  display: flex;
-  flex-direction: column;
-  gap: var(--spacing-system-extra-small-spacing);
-}
-
-.plugin-selection-readout {
+.plugin-toolbar-controls {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--spacing-system-extra-small-spacing);
-  min-width: 0;
-  color: var(--figma-color-text, var(--color-roles-on-surface));
-  font-size: var(--plugin-typography-font-size-caption);
-}
-
-.plugin-selection-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-weight: var(--plugin-typography-font-weight-strong);
 }
 
 .plugin-scope-tabs {

@@ -239,7 +239,6 @@ export function DecisionListScreen() {
       </header>
 
       <DecisionFilterBar
-        selectedNodes={selectedNodes}
         scope={scope}
         onScopeChange={setScope}
         searchInput={searchInput}
@@ -249,7 +248,6 @@ export function DecisionListScreen() {
         onToggleStatus={toggleStatus}
         order={order}
         onToggleOrder={() => setOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-        totalCount={state.kind === 'loaded' ? state.totalCount : null}
         hasFilters={hasFilters}
         onClearFilters={clearFilters}
       />
