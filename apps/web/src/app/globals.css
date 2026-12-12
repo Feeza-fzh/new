@@ -41,11 +41,6 @@ body {
 }
 
 .auth-brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
-  background-color: var(--color-roles-primary);
-  color: var(--color-roles-on-primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;

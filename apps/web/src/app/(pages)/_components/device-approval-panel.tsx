@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { postAuthJson } from './auth-api';
+import { MotivLogo } from './auth-shell';
 
 type Status = 'idle' | 'connecting' | 'connected' | 'error';
 
@@ -45,6 +46,7 @@ export function DeviceApprovalPanel({
   return (
     <main className="auth-shell">
       <section className="auth-card">
+        <MotivLogo />
         <h1 className="auth-title">Connect Motiv</h1>
         <p className="auth-subtitle">Signed in as {userEmail}</p>
 

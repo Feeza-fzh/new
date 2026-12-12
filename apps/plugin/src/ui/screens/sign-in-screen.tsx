@@ -122,8 +122,8 @@ export function SignInScreen() {
       <main className="plugin-shell">
         <div className="plugin-centered">
           <div className="plugin-signin-box">
-            <span className="plugin-brand-mark">
-              <BrandMarkIcon />
+            <span className="plugin-logo-mark">
+              <BrandMarkIcon size={44} />
             </span>
             <h1 className="plugin-title">Sign in to Motiv</h1>
             {sessionNotice !== null && <ErrorBanner message={sessionNotice} />}
@@ -155,8 +155,8 @@ export function SignInScreen() {
       <main className="plugin-shell">
         <div className="plugin-centered">
           <div className="plugin-signin-box">
-            <span className="plugin-brand-mark">
-              <BrandMarkIcon />
+            <span className="plugin-logo-mark">
+              <BrandMarkIcon size={44} />
             </span>
             <ErrorBanner message={phase.message} />
             <button
@@ -177,8 +177,8 @@ export function SignInScreen() {
       <main className="plugin-shell">
         <div className="plugin-centered">
           <div className="plugin-signin-box">
-            <span className="plugin-brand-mark">
-              <BrandMarkIcon />
+            <span className="plugin-logo-mark">
+              <BrandMarkIcon size={44} />
             </span>
             <h1 className="plugin-title">Sign-in timed out</h1>
             <p className="plugin-subtitle">{phase.reason}</p>

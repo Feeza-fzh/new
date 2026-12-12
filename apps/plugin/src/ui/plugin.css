@@ -944,6 +944,13 @@ body,
   justify-content: center;
 }
 
+.plugin-logo-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
 .plugin-signin-box {
   width: 100%;
   max-width: 240px;
