@@ -19,29 +19,25 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* ---- Split-screen auth shell ---- */
+/* ---- Single-column centered auth shell ---- */
 
-.auth-split {
+.auth-page {
   min-height: 100vh;
   width: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-}
-
-.auth-split-visual {
-  position: relative;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: var(--spacing-system-very-large-spacing);
-  background-color: var(--primitives-primary-color-group-primary-95);
-  border-right: 1px solid var(--primitives-neutral-color-group-neutral-90);
+  align-items: center;
+  justify-content: center;
+  padding: var(--spacing-system-very-large-spacing) var(--spacing-system-large-spacing);
+  background-color: var(--primitives-neutral-color-group-neutral-100);
 }
 
-.auth-visual-brand {
+.auth-brand {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 10px;
+  margin: 0 auto var(--spacing-system-extra-small-spacing);
 }
 
 .auth-brand-mark {
@@ -56,73 +52,11 @@ body {
   flex-shrink: 0;
 }
 
-.auth-visual-brand-name {
+.auth-brand-name {
   font-size: 14px;
   font-weight: var(--plugin-typography-font-weight-strong);
   letter-spacing: -0.015em;
   color: var(--color-roles-on-surface);
-}
-
-.auth-visual-center {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--spacing-system-extra-large-spacing);
-  padding: var(--spacing-system-extra-large-spacing) 0;
-}
-
-.auth-illustration {
-  width: 100%;
-  max-width: 440px;
-  height: auto;
-  display: block;
-}
-
-.auth-visual-caption {
-  margin: var(--spacing-system-no-spacing);
-  max-width: 360px;
-  text-align: center;
-  text-wrap: balance;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--color-roles-on-surface-variant);
-}
-
-.auth-split-form {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--spacing-system-very-large-spacing) var(--spacing-system-extra-large-spacing);
-  background-color: var(--primitives-neutral-color-group-neutral-100);
-}
-
-.auth-mobile-brand {
-  display: none;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-bottom: var(--spacing-system-small-spacing);
-}
-
-@media (max-width: 840px) {
-  .auth-split {
-    grid-template-columns: 1fr;
-  }
-
-  .auth-split-visual {
-    display: none;
-  }
-
-  .auth-split-form {
-    padding: var(--spacing-system-extra-large-spacing) var(--spacing-system-large-spacing);
-  }
-
-  .auth-mobile-brand {
-    display: inline-flex;
-  }
 }
 
 /* ---- Form container & standalone device card ---- */
