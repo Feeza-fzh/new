@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { postAuthJson } from './auth-api';
+import { AuthAlert, AuthButtonSpinner, PasswordRequirementHint } from './auth-feedback';
 import { useAuthFlow } from './auth-flow-context';
-import { AuthIllustration } from './auth-illustration';
+import { AuthShell } from './auth-shell';
 import { resolveSafeNextPath } from './next-path';
 import { PasswordInput } from './password-input';
 
@@ -48,56 +49,98 @@ export function SignUpForm({ nextPath }: { readonly nextPath?: string }) {
   }
 
   return (
-    <main className="auth-split">
-      <section className="auth-split-visual">
-        <AuthIllustration />
-      </section>
-      <section className="auth-split-form">
-        <div className="auth-plain">
-          <h1 className="auth-title auth-title-center">Create account</h1>
-          <form className="auth-form" onSubmit={handleSubmit}>
-            {formError ? <p className="auth-error">{formError}</p> : null}
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="signup-email">
-                Email
-              </label>
-              <input
-                id="signup-email"
-                className="auth-input"
-                type="email"
-                autoComplete="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-              {fields['email'] ? <span className="auth-field-error">{fields['email']}</span> : null}
-            </div>
-            <div className="auth-field">
-              <label className="auth-label" htmlFor="signup-password">
-                Password
-              </label>
-              <PasswordInput
-                id="signup-password"
-                autoComplete="new-password"
-                minLength={10}
-                value={password}
-                onChange={setPassword}
-              />
-              {fields['password'] ? (
-                <span className="auth-field-error">{fields['password']}</span>
-              ) : null}
-            </div>
-            <button className="auth-btn-primary" type="submit" disabled={submitting}>
-              {submitting ? 'Creating account...' : 'Create account'}
-            </button>
-          </form>
-          <div className="auth-links auth-links-center">
-            <Link className="auth-link" href={signInHref}>
-              Sign In
-            </Link>
-          </div>
+    <AuthShell>
+      <header className="auth-header">
+        <h1 className="auth-title">Create account</h1>
+        <p className="auth-subtitle">
+          Start documenting design decisions linked directly to your Figma frames.
+        </p>
+      </header>
+
+      {formError ? <AuthAlert kind="error" message={formError} /> : null}
+
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="signup-email">
+            Email
+          </label>
+          <input
+            id="signup-email"
+            className={fields['email'] ? 'auth-input auth-input-error' : 'auth-input'}
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            required
+            aria-invalid={fields['email'] ? true : undefined}
+            aria-describedby={fields['email'] ? 'signup-email-error' : undefined}
+            value={email}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              if (fields['email']) {
+                setFields((prev) => {
+                  const next = { ...prev };
+                  delete next['email'];
+                  return next;
+                });
+              }
+            }}
+          />
+          {fields['email'] ? (
+            <span id="signup-email-error" className="auth-field-error">
+              {fields['email']}
+            </span>
+          ) : null}
         </div>
-      </section>
-    </main>
+
+        <div className="auth-field">
+          <label className="auth-label" htmlFor="signup-password">
+            Password
+          </label>
+          <PasswordInput
+            id="signup-password"
+            autoComplete="new-password"
+            placeholder="Create a password"
+            minLength={10}
+            invalid={Boolean(fields['password'])}
+            ariaDescribedBy={
+              fields['password'] ? 'signup-password-error signup-password-hint' : 'signup-password-hint'
+            }
+            value={password}
+            onChange={(val) => {
+              setPassword(val);
+              if (fields['password']) {
+                setFields((prev) => {
+                  const next = { ...prev };
+                  delete next['password'];
+                  return next;
+                });
+              }
+            }}
+          />
+          <PasswordRequirementHint
+            id="signup-password-hint"
+            password={password}
+            showInvalid={Boolean(fields['password'])}
+          />
+          {fields['password'] ? (
+            <span id="signup-password-error" className="auth-field-error">
+              {fields['password']}
+            </span>
+          ) : null}
+        </div>
+
+        <button className="auth-btn-primary" type="submit" disabled={submitting}>
+          {submitting ? <AuthButtonSpinner /> : null}
+          <span>{submitting ? 'Creating account...' : 'Create account'}</span>
+        </button>
+      </form>
+
+      <p className="auth-footer-text">
+        Already have an account?{' '}
+        <Link className="auth-link" href={signInHref}>
+          Sign In
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

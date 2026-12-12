@@ -3,12 +3,18 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { postAuthJson } from './auth-api';
+import { AuthAlert, AuthButtonSpinner } from './auth-feedback';
 import { useAuthFlow } from './auth-flow-context';
-import { AuthIllustration } from './auth-illustration';
+import { AuthShell } from './auth-shell';
 import { resolveSafeNextPath } from './next-path';
 import { PasswordInput } from './password-input';
+import {
+  ForgotPasswordSentView,
+  ForgotPasswordView,
+  ResetPasswordView,
+} from './password-recovery-views';
 
-type Mode = 'login' | 'forgot' | 'reset';
+type Mode = 'login' | 'forgot' | 'forgot-sent' | 'reset';
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
@@ -18,33 +24,6 @@ function computeRemainingSeconds(sentAt: number | null): number {
   }
   const elapsed = Math.floor((Date.now() - sentAt) / 1000);
   return Math.max(0, RESEND_COOLDOWN_SECONDS - elapsed);
-}
-
-function getHeading(mode: Mode): string {
-  if (mode === 'forgot') {
-    return 'Reset password';
-  }
-  if (mode === 'reset') {
-    return 'Set new password';
-  }
-  return 'Sign In';
-}
-
-function getForgotSubmitLabel(options: {
-  submitting: boolean;
-  hasSent: boolean;
-  cooldown: number;
-}): string {
-  if (options.submitting) {
-    return 'Sending...';
-  }
-  if (!options.hasSent) {
-    return 'Send reset link';
-  }
-  if (options.cooldown > 0) {
-    return `Resend reset link (${options.cooldown}s)`;
-  }
-  return 'Resend reset link';
 }
 
 export function SignInForm({
@@ -86,6 +65,12 @@ export function SignInForm({
     return () => window.clearInterval(timer);
   }, [resetSentAt]);
 
+  function switchMode(nextMode: Mode): void {
+    setErrorMsg(null);
+    setNoticeMsg(null);
+    setMode(nextMode);
+  }
+
   async function handleLogin(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setSubmitting(true);
@@ -119,7 +104,7 @@ export function SignInForm({
       return;
     }
     markResetSent();
-    setNoticeMsg('If an account exists for that email, a password reset link has been sent.');
+    setMode('forgot-sent');
   }
 
   async function handleForgot(event: FormEvent<HTMLFormElement>): Promise<void> {
@@ -153,182 +138,127 @@ export function SignInForm({
     ? `/sign-up?next=${encodeURIComponent(resolveSafeNextPath(nextPath, '/device'))}`
     : '/sign-up';
 
-  const heading = getHeading(mode);
-  const forgotSubmitLabel = getForgotSubmitLabel({
-    submitting,
-    hasSent: resetSentAt !== null,
-    cooldown,
-  });
-
   return (
-    <main className="auth-split">
-      <section className="auth-split-visual">
-        <AuthIllustration />
-      </section>
-      <section className="auth-split-form">
-        <div className="auth-plain">
-          <h1 className="auth-title auth-title-center">{heading}</h1>
+    <AuthShell>
+      {mode === 'login' ? (
+        <>
+          <header className="auth-header">
+            <h1 className="auth-title">Sign In</h1>
+            <p className="auth-subtitle">
+              Sign in to access your private Design Decision Log in Figma.
+            </p>
+          </header>
 
-          {errorMsg ? <p className="auth-error">{errorMsg}</p> : null}
-          {noticeMsg ? <p className="auth-success">{noticeMsg}</p> : null}
+          {errorMsg ? <AuthAlert kind="error" message={errorMsg} /> : null}
+          {noticeMsg ? <AuthAlert kind="success" message={noticeMsg} /> : null}
 
-          {mode === 'login' ? (
-            <form className="auth-form" onSubmit={handleLogin}>
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="signin-email">
-                  Email
-                </label>
-                <input
-                  ref={emailInputRef}
-                  id="signin-email"
-                  className="auth-input"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="signin-password">
-                  Password
-                </label>
-                <PasswordInput
-                  id="signin-password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={setPassword}
-                />
-                <div className="auth-field-action">
-                  <button
-                    className="auth-link"
-                    type="button"
-                    onClick={() => {
-                      setErrorMsg(null);
-                      setNoticeMsg(null);
-                      setMode('forgot');
-                    }}
-                  >
-                    Forgot Password?
-                  </button>
-                </div>
-              </div>
-              <button className="auth-btn-primary" type="submit" disabled={submitting}>
-                {submitting ? 'Signing in...' : 'Sign In'}
-              </button>
-            </form>
-          ) : null}
-
-          {mode === 'forgot' ? (
-            <form className="auth-form" onSubmit={handleForgot}>
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="forgot-email">
-                  Email
-                </label>
-                <input
-                  id="forgot-email"
-                  className="auth-input"
-                  type="email"
-                  autoComplete="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </div>
-              <button
-                className="auth-btn-primary"
-                type="submit"
-                disabled={submitting || cooldown > 0}
-              >
-                {forgotSubmitLabel}
-              </button>
-              <div className="auth-links auth-links-center">
-                <button
-                  className="auth-link"
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg(null);
-                    setNoticeMsg(null);
-                    setMode('reset');
-                  }}
-                >
-                  Have a reset code? Enter it here
-                </button>
-              </div>
-            </form>
-          ) : null}
-
-          {mode === 'reset' ? (
-            <form className="auth-form" onSubmit={handleReset}>
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="reset-token">
-                  Reset code
-                </label>
-                <input
-                  id="reset-token"
-                  className="auth-input"
-                  type="text"
-                  required
-                  value={resetToken}
-                  onChange={(e) => setResetToken(e.target.value)}
-                />
-              </div>
-              <div className="auth-field">
-                <label className="auth-label" htmlFor="reset-password">
-                  New password
-                </label>
-                <PasswordInput
-                  id="reset-password"
-                  autoComplete="new-password"
-                  minLength={10}
-                  value={password}
-                  onChange={setPassword}
-                />
-              </div>
-              <button className="auth-btn-primary" type="submit" disabled={submitting}>
-                {submitting ? 'Updating...' : 'Set new password'}
-              </button>
-              <div className="auth-links auth-links-center">
-                <button
-                  className="auth-link"
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg(null);
-                    setNoticeMsg(null);
-                    setMode('forgot');
-                  }}
-                >
-                  Resend reset link
-                </button>
-              </div>
-            </form>
-          ) : null}
-
-          <div className="auth-links auth-links-center">
-            {mode === 'login' ? (
-              <span>
-                Don&apos;t have an account?{' '}
-                <Link className="auth-link" href={signUpHref}>
-                  Sign Up
-                </Link>
-              </span>
-            ) : (
-              <button
-                className="auth-link"
-                type="button"
-                onClick={() => {
-                  setErrorMsg(null);
-                  setNoticeMsg(null);
-                  setMode('login');
+          <form className="auth-form" onSubmit={handleLogin}>
+            <div className="auth-field">
+              <label className="auth-label" htmlFor="signin-email">
+                Email
+              </label>
+              <input
+                ref={emailInputRef}
+                id="signin-email"
+                className={errorMsg ? 'auth-input auth-input-error' : 'auth-input'}
+                type="email"
+                autoComplete="email"
+                placeholder="you@example.com"
+                autoFocus
+                required
+                aria-invalid={errorMsg ? true : undefined}
+                value={email}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
                 }}
-              >
-                Back to Sign In
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-    </main>
+              />
+            </div>
+
+            <div className="auth-field">
+              <label className="auth-label" htmlFor="signin-password">
+                Password
+              </label>
+              <PasswordInput
+                id="signin-password"
+                autoComplete="current-password"
+                placeholder="Enter your password"
+                invalid={errorMsg !== null}
+                value={password}
+                onChange={(val) => {
+                  setPassword(val);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+              />
+              <div className="auth-field-action">
+                <button className="auth-link" type="button" onClick={() => switchMode('forgot')}>
+                  Forgot Password?
+                </button>
+              </div>
+            </div>
+
+            <button className="auth-btn-primary" type="submit" disabled={submitting}>
+              {submitting ? <AuthButtonSpinner /> : null}
+              <span>{submitting ? 'Signing in...' : 'Sign In'}</span>
+            </button>
+          </form>
+
+          <p className="auth-footer-text">
+            Don&apos;t have an account?{' '}
+            <Link className="auth-link" href={signUpHref}>
+              Sign Up
+            </Link>
+          </p>
+        </>
+      ) : null}
+
+      {mode === 'forgot' ? (
+        <ForgotPasswordView
+          email={email}
+          onEmailChange={(val) => {
+            setEmail(val);
+            if (errorMsg) setErrorMsg(null);
+          }}
+          submitting={submitting}
+          errorMsg={errorMsg}
+          onSubmit={handleForgot}
+          onEnterCode={() => switchMode('reset')}
+          onBackToSignIn={() => switchMode('login')}
+        />
+      ) : null}
+
+      {mode === 'forgot-sent' ? (
+        <ForgotPasswordSentView
+          email={email}
+          submitting={submitting}
+          cooldown={cooldown}
+          errorMsg={errorMsg}
+          onResend={() => void submitForgotRequest()}
+          onEnterCode={() => switchMode('reset')}
+          onChangeEmail={() => switchMode('forgot')}
+          onBackToSignIn={() => switchMode('login')}
+        />
+      ) : null}
+
+      {mode === 'reset' ? (
+        <ResetPasswordView
+          resetToken={resetToken}
+          onResetTokenChange={(val) => {
+            setResetToken(val);
+            if (errorMsg) setErrorMsg(null);
+          }}
+          password={password}
+          onPasswordChange={(val) => {
+            setPassword(val);
+            if (errorMsg) setErrorMsg(null);
+          }}
+          submitting={submitting}
+          errorMsg={errorMsg}
+          onSubmit={handleReset}
+          onRequestNewLink={() => switchMode('forgot')}
+          onBackToSignIn={() => switchMode('login')}
+        />
+      ) : null}
+    </AuthShell>
   );
 }

@@ -154,14 +154,19 @@ export function SignInScreen() {
     return (
       <main className="plugin-shell">
         <div className="plugin-centered">
-          <ErrorBanner message={phase.message} />
-          <button
-            type="button"
-            className="plugin-btn-primary plugin-full-width"
-            onClick={() => void startLoginFlow()}
-          >
-            Log in
-          </button>
+          <div className="plugin-signin-box">
+            <span className="plugin-brand-mark">
+              <BrandMarkIcon />
+            </span>
+            <ErrorBanner message={phase.message} />
+            <button
+              type="button"
+              className="plugin-btn-primary plugin-full-width"
+              onClick={() => void startLoginFlow()}
+            >
+              Log in
+            </button>
+          </div>
         </div>
       </main>
     );
@@ -171,15 +176,20 @@ export function SignInScreen() {
     return (
       <main className="plugin-shell">
         <div className="plugin-centered">
-          <h1 className="plugin-title">Sign-in timed out</h1>
-          <p className="plugin-subtitle">{phase.reason}</p>
-          <button
-            type="button"
-            className="plugin-btn-primary plugin-full-width"
-            onClick={() => void startLoginFlow()}
-          >
-            Log in
-          </button>
+          <div className="plugin-signin-box">
+            <span className="plugin-brand-mark">
+              <BrandMarkIcon />
+            </span>
+            <h1 className="plugin-title">Sign-in timed out</h1>
+            <p className="plugin-subtitle">{phase.reason}</p>
+            <button
+              type="button"
+              className="plugin-btn-primary plugin-full-width"
+              onClick={() => void startLoginFlow()}
+            >
+              Log in
+            </button>
+          </div>
         </div>
       </main>
     );
