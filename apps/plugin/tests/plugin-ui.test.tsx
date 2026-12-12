@@ -63,7 +63,7 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
 
   beforeEach(() => {
     cleanups = [];
-    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => { });
+    vi.spyOn(window.parent, 'postMessage').mockImplementation(() => {});
   });
 
   afterEach(async () => {
@@ -220,7 +220,9 @@ describe('plugin UI bridge, API client, and file-first workflow (A-01, AUTH-2, A
     expect(
       mounted.container.querySelector('.plugin-logo-mark svg[viewBox="0 0 100 100"]'),
     ).toBeTruthy();
-    expect(mounted.container.querySelector('.plugin-logo-mark svg[viewBox="0 0 100 100"]')).toBeTruthy();
+    expect(
+      mounted.container.querySelector('.plugin-logo-mark svg[viewBox="0 0 100 100"]'),
+    ).toBeTruthy();
     const loginBtn = buttonByText(mounted.container, 'Log in');
     expect(loginBtn).toBeTruthy();
     await act(async () => {
