@@ -949,6 +949,13 @@ body,
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  --motiv-logo-outline: var(--primitives-primary-color-group-primary-20);
+  --motiv-logo-accent: var(--color-roles-primary);
+}
+
+.figma-dark .plugin-logo-mark {
+  --motiv-logo-outline: var(--primitives-primary-color-group-primary-95);
+  --motiv-logo-accent: var(--primitives-primary-color-group-primary-70);
 }
 
 .plugin-signin-box {

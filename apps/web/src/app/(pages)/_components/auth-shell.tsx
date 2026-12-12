@@ -2,18 +2,10 @@
 
 import type { ReactNode } from 'react';
 
-export function MotivBrandMark({ size = 32 }: { readonly size?: number }) {
+export function MotivBrandMark({ size = 28 }: { readonly size?: number }) {
   return (
     <span className="auth-brand-mark" aria-hidden="true">
-      <svg width={size} height={size} viewBox="0 0 100 100" fill="none">
-        <rect
-          x="0"
-          y="0"
-          width="100"
-          height="100"
-          rx="23.5"
-          fill="var(--primitives-primary-color-group-primary-80, #b4b5e4)"
-        />
+      <svg width={size} height={size} viewBox="16 11 76 76" fill="none">
         <path
           d="M31.5 29.5H53.8A2.8 2.8 0 0 1 56.6 32.3V40.2A3.4 3.4 0 0 0 60 43.6H66.2A2.8 2.8 0 0 1 69 46.4V68.6A9.8 9.8 0 0 1 59.2 78.4H31.5A9.8 9.8 0 0 1 21.7 68.6V39.3A9.8 9.8 0 0 1 31.5 29.5Z"
           stroke="var(--primitives-primary-color-group-primary-20, #1b1c4b)"
@@ -45,7 +37,7 @@ export function MotivBrandMark({ size = 32 }: { readonly size?: number }) {
   );
 }
 
-export function MotivLogo({ iconSize = 32 }: { readonly iconSize?: number }) {
+export function MotivLogo({ iconSize = 28 }: { readonly iconSize?: number }) {
   return (
     <div className="auth-brand">
       <MotivBrandMark size={iconSize} />
