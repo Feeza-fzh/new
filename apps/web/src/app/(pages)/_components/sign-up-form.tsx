@@ -103,7 +103,9 @@ export function SignUpForm({ nextPath }: { readonly nextPath?: string }) {
             minLength={10}
             invalid={Boolean(fields['password'])}
             ariaDescribedBy={
-              fields['password'] ? 'signup-password-error signup-password-hint' : 'signup-password-hint'
+              fields['password']
+                ? 'signup-password-error signup-password-hint'
+                : 'signup-password-hint'
             }
             value={password}
             onChange={(val) => {

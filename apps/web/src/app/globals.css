@@ -84,12 +84,14 @@ body {
   margin: var(--spacing-system-no-spacing);
   max-width: 360px;
   text-align: center;
+  text-wrap: balance;
   font-size: 13px;
   line-height: 1.55;
   color: var(--color-roles-on-surface-variant);
 }
 
 .auth-split-form {
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -127,6 +129,7 @@ body {
 
 .auth-plain {
   width: 100%;
+  min-width: 0;
   max-width: 368px;
   display: flex;
   flex-direction: column;
@@ -181,6 +184,7 @@ body {
   margin: var(--spacing-system-no-spacing);
   font-size: 14px;
   line-height: 1.5;
+  text-wrap: balance;
   color: var(--color-roles-on-surface-variant);
 }
 
@@ -208,6 +212,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--spacing-system-base-spacing);
+}
+
+.auth-form > .auth-btn-primary {
+  margin-top: var(--spacing-system-extra-small-spacing);
 }
 
 .auth-field {
